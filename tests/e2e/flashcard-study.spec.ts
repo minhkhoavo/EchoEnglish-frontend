@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   expectNoHorizontalOverflow,
+  expectOnTop,
   mockFlashcardApi,
 } from './flashcard-mock-api';
 
@@ -124,8 +125,23 @@ test.describe('translate-with-the-word practice', () => {
 
     // Tapping a chunk shows its gloss (a popover, so it works on touch).
     await page.getByTestId('chunk').nth(1).click();
-    await expect(page.getByText('signed')).toBeVisible();
+    const gloss = page.getByTestId('chunk-popover');
+    await expect(gloss).toContainText('signed');
+    await expectOnTop(gloss);
+    await page.screenshot({
+      path: `test-results/shots/${info.project.name}-practice-gloss.png`,
+    });
     await page.keyboard.press('Escape');
+    await expect(gloss).toBeHidden();
+
+    // The highlighted chunk carries the hint ladder (also above the session).
+    await page.getByTestId('chunk-target').click();
+    await expectOnTop(gloss);
+    await page.screenshot({
+      path: `test-results/shots/${info.project.name}-practice-target-hint.png`,
+    });
+    await page.keyboard.press('Escape');
+    await expect(gloss).toBeHidden();
     await page.screenshot({
       path: `test-results/shots/${info.project.name}-practice-input.png`,
     });

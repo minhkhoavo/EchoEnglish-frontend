@@ -204,8 +204,9 @@ export default function ReviewPage() {
             </div>
             <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
               <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-              {MODES.find((m) => m.value === mode)?.hint}. You get a Vietnamese
-              sentence and type it in English using the word.
+              {MODES.find((m) => m.value === mode)?.hint}
+              {mode !== 'off' &&
+                '. You get a Vietnamese sentence and type it in English using the word.'}
             </p>
           </fieldset>
 

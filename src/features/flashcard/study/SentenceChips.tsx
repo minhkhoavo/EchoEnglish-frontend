@@ -78,7 +78,10 @@ export function SentenceChips({
             </PopoverTrigger>
             <PopoverContent
               side="top"
-              className="w-64 max-w-[calc(100vw-2rem)] p-3 text-sm"
+              // Above the full-screen study session (z-[60]); the default z-50 would
+              // render the gloss underneath it.
+              className="z-[70] w-64 max-w-[calc(100vw-2rem)] p-3 text-sm"
+              data-testid="chunk-popover"
             >
               {chunk.isTarget ? (
                 <div className="space-y-2">

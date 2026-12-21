@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 
 const API = 'http://localhost:8001';
 
@@ -214,5 +214,24 @@ export async function expectNoHorizontalOverflow(page: Page) {
   });
   if (overflow > 1) {
     throw new Error(`Page overflows horizontally by ${overflow}px`);
+  }
+}
+
+/**
+ * `toBeVisible()` is true for an element that is painted underneath another.
+ * Hit-test the centre of the locator and require that the topmost element at
+ * that point belongs to it (a popover hidden behind the study dialog fails).
+ */
+export async function expectOnTop(locator: Locator) {
+  const covered = await locator.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2
+    );
+    return !hit || !el.contains(hit);
+  });
+  if (covered) {
+    throw new Error('Element is covered by another element (z-index?)');
   }
 }
