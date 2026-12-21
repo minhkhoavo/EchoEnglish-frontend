@@ -224,6 +224,7 @@ const ChatBubble: React.FC<ChatBubbleProps> = ({
   if (!isOpen) {
     return (
       <div
+        data-chatbot-fab
         className={cn('fixed z-[9999]', className)}
         style={{ bottom: '1rem', right: '1rem' }}
       >

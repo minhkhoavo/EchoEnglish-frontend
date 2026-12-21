@@ -1,4 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  BookOpenCheck,
+  Flame,
+  Library,
+  Loader2,
+  PenLine,
+  Play,
+  Sparkles,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -6,30 +17,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
-import {
-  X,
-  Check,
-  RefreshCw,
-  BarChart3,
-  BookOpen,
-  Sparkles,
-  Library,
-  Zap,
-  HelpCircle,
-} from 'lucide-react';
-import { toast } from 'sonner';
-import { useNavigate } from 'react-router-dom';
-import {
-  useGetDueFlashcardsQuery,
-  useSubmitReviewMutation,
-  useGetReviewStatisticsQuery,
-} from '../features/vocabulary/services/reviewApi';
-import { useGetCategoriesQuery } from '../features/flashcard/services/flashcardApi';
-import type { Flashcard } from '../features/vocabulary/types/review.types';
-import type { Category } from '../features/flashcard/types/flashcard.types';
 import {
   Select,
   SelectContent,
@@ -37,383 +24,248 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
+  useGetDueFlashcardsQuery,
+  useGetReviewStatisticsQuery,
+} from '../features/vocabulary/services/reviewApi';
+import { useGetCategoriesQuery } from '../features/flashcard/services/flashcardApi';
+import type { Category } from '../features/flashcard/types/flashcard.types';
+import type { PracticeMode } from '../features/flashcard/types/practice.types';
+import { StudySession } from '../features/flashcard/study/StudySession';
+import type { StudyCard } from '../features/flashcard/study/studyPlan';
 
+const MODE_KEY = 'echo.flashcard.practiceMode';
+
+const MODES: Array<{ value: PracticeMode; label: string; hint: string }> = [
+  { value: 'off', label: 'Off', hint: 'Classic flip cards only' },
+  {
+    value: 'new',
+    label: 'New words',
+    hint: 'Practise each new word in a sentence',
+  },
+  {
+    value: 'all',
+    label: 'All cards',
+    hint: 'Translate a sentence for every card',
+  },
+];
+
+function readMode(): PracticeMode {
+  try {
+    const saved = localStorage.getItem(MODE_KEY);
+    if (saved === 'off' || saved === 'new' || saved === 'all') return saved;
+  } catch {
+    /* storage unavailable (private mode) */
+  }
+  return 'new';
+}
+
+/**
+ * Study hub: choose what to review and how, then start a full-screen
+ * session. The hub itself is a simple single-column page that works from
+ * 320px up.
+ */
 export default function ReviewPage() {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isFlipped, setIsFlipped] = useState(false);
-  const [showInstructions, setShowInstructions] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [reviewLimit, setReviewLimit] = useState(20);
   const navigate = useNavigate();
+  const [categoryId, setCategoryId] = useState('all');
+  const [limit, setLimit] = useState(20);
+  const [mode, setMode] = useState<PracticeMode>(readMode);
+  const [session, setSession] = useState<StudyCard[] | null>(null);
 
-  // RTK Query hooks
   const { data: categories = [] } = useGetCategoriesQuery();
+  const scope = categoryId === 'all' ? undefined : categoryId;
   const {
-    data: dueData,
-    isLoading: loadingDue,
+    data: due,
+    isLoading,
+    isFetching,
     refetch,
-  } = useGetDueFlashcardsQuery({
-    limit: reviewLimit,
-    categoryId: selectedCategory === 'all' ? undefined : selectedCategory,
-  });
-  const { data: statistics } = useGetReviewStatisticsQuery({
-    categoryId: selectedCategory === 'all' ? undefined : selectedCategory,
-  });
-  const [submitReview, { isLoading: reviewing }] = useSubmitReviewMutation();
+  } = useGetDueFlashcardsQuery({ limit, categoryId: scope });
+  const { data: stats } = useGetReviewStatisticsQuery({ categoryId: scope });
 
-  const flashcards = dueData?.flashcards || [];
-  const sessionComplete = !loadingDue && flashcards.length === 0;
-  const loading = loadingDue;
-
-  const handleReview = async (result: 'forgot' | 'remember') => {
-    if (reviewing || !flashcards[currentIndex]) return;
-
+  useEffect(() => {
     try {
-      const currentCard = flashcards[currentIndex];
-
-      await submitReview({
-        flashcardId: currentCard._id,
-        result,
-      }).unwrap();
-
-      // Move to next card
-      if (currentIndex < flashcards.length - 1) {
-        setCurrentIndex(currentIndex + 1);
-        setIsFlipped(false);
-      } else {
-        refetch();
-        setCurrentIndex(0);
-        setIsFlipped(false);
-      }
-
-      toast.success(
-        result === 'remember'
-          ? 'Great job! This card will appear in a few days'
-          : 'Will review soon. This card will appear again sooner'
-      );
-    } catch (error) {
-      toast.error('Failed to save review result');
+      localStorage.setItem(MODE_KEY, mode);
+    } catch {
+      /* ignore */
     }
+  }, [mode]);
+
+  const dueCards = due?.flashcards ?? [];
+  const newCount = dueCards.filter(
+    (c) => (c.reviewCount ?? 0) === 0 && (c.level_memory ?? 0) === 0
+  ).length;
+
+  const closeSession = () => {
+    setSession(null);
+    void refetch();
   };
-
-  const handleFlip = () => {
-    setIsFlipped(!isFlipped);
-  };
-
-  const handleStartNewSession = () => {
-    setCurrentIndex(0);
-    setIsFlipped(false);
-    refetch();
-  };
-
-  if (loading) {
-    return (
-      <div className="container mx-auto p-6 flex items-center justify-center min-h-[60vh]">
-        <div className="text-center">
-          <RefreshCw className="h-12 w-12 animate-spin mx-auto mb-4 text-primary" />
-          <p className="text-lg text-muted-foreground">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (sessionComplete || flashcards.length === 0) {
-    return (
-      <div className="container mx-auto p-4 max-w-4xl">
-        {/* Category Selector for empty state */}
-        <div className="mb-4 bg-white dark:bg-slate-800 rounded-lg p-3 border shadow-sm">
-          <div className="flex items-center gap-2">
-            <Select
-              value={selectedCategory}
-              onValueChange={setSelectedCategory}
-            >
-              <SelectTrigger className="w-[180px] h-9 text-sm">
-                <SelectValue placeholder="All Categories" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                {categories
-                  .filter((cat): cat is Category & { _id: string } =>
-                    Boolean(cat._id && cat._id.trim() !== '')
-                  )
-                  .map((cat) => (
-                    <SelectItem key={cat._id} value={cat._id}>
-                      {cat.name}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={reviewLimit.toString()}
-              onValueChange={(v) => setReviewLimit(Number(v))}
-            >
-              <SelectTrigger className="w-[100px] h-9 text-sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="20">20</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <Card className="border-2 rounded-xl overflow-hidden">
-          <CardHeader className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-950 dark:to-emerald-950 border-b py-4">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="h-10 w-10 rounded-full bg-gradient-to-r from-green-500 to-emerald-500 flex items-center justify-center text-lg">
-                {flashcards.length === 0 ? '🎯' : '🎉'}
-              </div>
-              <CardTitle className="text-xl">
-                {flashcards.length === 0
-                  ? 'No Cards Due!'
-                  : 'Session Complete!'}
-              </CardTitle>
-            </div>
-            <CardDescription className="text-sm">
-              {flashcards.length === 0
-                ? selectedCategory === 'all'
-                  ? 'Great work! Try another category or add more words.'
-                  : 'All caught up in this category! Try another one.'
-                : 'Well done! Continue or try another category.'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-6 pb-4 space-y-4">
-            {flashcards.length > 0 ? (
-              <Button
-                onClick={handleStartNewSession}
-                size="lg"
-                className="w-full bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600"
-              >
-                <RefreshCw className="h-5 w-5 mr-2" />
-                Review More
-              </Button>
-            ) : (
-              <Button
-                size="lg"
-                variant="outline"
-                className="w-full border-2"
-                onClick={() => navigate('/vocabulary')}
-              >
-                <Library className="h-5 w-5 mr-2" />
-                Browse Vocabulary Library
-              </Button>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  const currentCard = flashcards[currentIndex];
-  const progress = (currentIndex / flashcards.length) * 100;
-
-  // Guard: If currentIndex is out of bounds but we have flashcards, reset to first card
-  if (!currentCard && flashcards.length > 0) {
-    setCurrentIndex(0);
-    setIsFlipped(false);
-    return null;
-  }
 
   return (
-    <div className="container mx-auto p-4 max-w-4xl">
-      {/* Compact Session Controls */}
-      <div className="mb-4 bg-white dark:bg-slate-800 rounded-lg p-3 border shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <Select
-              value={selectedCategory}
-              onValueChange={setSelectedCategory}
-            >
-              <SelectTrigger className="w-[140px] h-9 text-sm">
-                <SelectValue placeholder="All" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                {categories
-                  .filter((cat): cat is Category & { _id: string } =>
-                    Boolean(cat._id && cat._id.trim() !== '')
-                  )
-                  .map((cat) => (
-                    <SelectItem key={cat._id} value={cat._id}>
-                      {cat.name}
+    <div className="mx-auto w-full max-w-2xl space-y-4 p-4 pb-28 sm:p-6 sm:pb-28">
+      {/* Due summary */}
+      <Card className="overflow-hidden rounded-2xl border-2">
+        <CardHeader className="bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 pb-4 dark:from-blue-950/40 dark:via-indigo-950/40 dark:to-purple-950/40">
+          <CardTitle className="flex items-center gap-2 text-xl">
+            <Flame className="h-5 w-5 text-orange-500" aria-hidden />
+            Today’s review
+          </CardTitle>
+          <CardDescription>
+            {isLoading
+              ? 'Checking what is due…'
+              : dueCards.length === 0
+                ? 'Nothing due right now — nice work.'
+                : `${dueCards.length} card${dueCards.length === 1 ? '' : 's'} ready${newCount > 0 ? ` · ${newCount} new` : ''}`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5 pt-5">
+          <dl className="grid grid-cols-3 gap-2 text-center">
+            <Stat label="Due" value={stats?.dueForReview ?? '–'} />
+            <Stat label="Total" value={stats?.total ?? '–'} />
+            <Stat
+              label="Mastered"
+              value={stats ? `${Math.round(stats.percentMastered)}%` : '–'}
+            />
+          </dl>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1.5 text-sm font-medium">
+              Category
+              <Select value={categoryId} onValueChange={setCategoryId}>
+                <SelectTrigger className="h-11 text-base">
+                  <SelectValue placeholder="All categories" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All categories</SelectItem>
+                  {categories
+                    .filter((c): c is Category & { _id: string } =>
+                      Boolean(c._id && c._id.trim() !== '')
+                    )
+                    .map((c) => (
+                      <SelectItem key={c._id} value={c._id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="space-y-1.5 text-sm font-medium">
+              Cards per session
+              <Select
+                value={String(limit)}
+                onValueChange={(v) => setLimit(Number(v))}
+              >
+                <SelectTrigger className="h-11 text-base">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {[10, 20, 50].map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {n} cards
                     </SelectItem>
                   ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={reviewLimit.toString()}
-              onValueChange={(v) => setReviewLimit(Number(v))}
+                </SelectContent>
+              </Select>
+            </label>
+          </div>
+
+          {/* Sentence practice mode */}
+          <fieldset className="space-y-2">
+            <legend className="flex items-center gap-1.5 text-sm font-medium">
+              <PenLine className="h-4 w-4 text-violet-600" aria-hidden />
+              Sentence practice
+              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-violet-700">
+                New
+              </span>
+            </legend>
+            <div
+              role="radiogroup"
+              aria-label="Sentence practice"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
             >
-              <SelectTrigger className="w-[90px] h-9 text-sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="20">20</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+              {MODES.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m.value}
+                  data-testid={`mode-${m.value}`}
+                  onClick={() => setMode(m.value)}
+                  className={cn(
+                    'min-h-11 whitespace-nowrap rounded-lg px-1 text-[13px] font-medium transition-colors sm:px-2 sm:text-sm',
+                    mode === m.value
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              {MODES.find((m) => m.value === mode)?.hint}. You get a Vietnamese
+              sentence and type it in English using the word.
+            </p>
+          </fieldset>
 
-          <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="text-sm px-2.5 py-1">
-              {currentIndex + 1} / {flashcards.length}
-            </Badge>
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                  <HelpCircle className="h-4 w-4" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-72" align="end">
-                <div className="space-y-2">
-                  <h4 className="font-semibold text-xs flex items-center gap-1">
-                    💡 How to Review
-                  </h4>
-                  <div className="space-y-1.5 text-xs text-muted-foreground">
-                    <p>
-                      <strong>1.</strong> Look at the English word
-                    </p>
-                    <p>
-                      <strong>2.</strong> Try to recall the meaning
-                    </p>
-                    <p>
-                      <strong>3.</strong> Click to reveal answer
-                    </p>
-                    <p>
-                      <strong>4.</strong> Rate yourself
-                    </p>
-                  </div>
-                </div>
-              </PopoverContent>
-            </Popover>
-          </div>
-        </div>
-        <Progress value={progress} className="h-1.5 mt-3" />
-      </div>
-
-      {/* Flashcard - Focus on content */}
-      <Card className="border-2 shadow-lg rounded-xl overflow-hidden">
-        <CardHeader className="bg-slate-50 dark:bg-slate-900 border-b py-3 rounded-t-xl">
-          <div className="flex items-center justify-between">
-            <Badge variant="outline" className="text-xs">
-              Lv {currentCard.level_memory}
-            </Badge>
-            {currentCard.category && (
-              <Badge variant="secondary" className="text-xs">
-                {typeof currentCard.category === 'object'
-                  ? currentCard.category.name
-                  : currentCard.category}
-              </Badge>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-5 pt-6 pb-6">
-          {/* Card Display */}
-          <div
-            className={`min-h-[280px] flex items-center justify-center p-8 rounded-lg cursor-pointer transition-all duration-300 ${
-              !isFlipped
-                ? 'bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 dark:from-blue-950 dark:via-indigo-950 dark:to-purple-950 hover:shadow-lg border-2 border-blue-200 dark:border-blue-800'
-                : 'bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 dark:from-emerald-950 dark:via-teal-950 dark:to-cyan-950 hover:shadow-lg border-2 border-emerald-200 dark:border-emerald-800'
-            }`}
-            onClick={handleFlip}
+          <Button
+            type="button"
+            size="lg"
+            disabled={isLoading || dueCards.length === 0}
+            onClick={() => setSession(dueCards)}
+            data-testid="start-session"
+            className="h-14 w-full text-base font-semibold"
           >
-            <div className="text-center max-w-2xl">
-              {!isFlipped ? (
-                <div className="space-y-3">
-                  <p className="text-5xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-400 dark:to-indigo-400 bg-clip-text text-transparent leading-tight">
-                    {currentCard.front}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-4">
-                    💭 Click to reveal answer
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <p className="text-3xl font-semibold text-emerald-700 dark:text-emerald-300 leading-relaxed">
-                    {currentCard.back}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-4">
-                    Did you remember?
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Action Buttons */}
-          {isFlipped ? (
-            <div className="grid grid-cols-2 gap-4">
-              <Button
-                size="lg"
-                variant="outline"
-                onClick={() => handleReview('forgot')}
-                disabled={reviewing}
-                className="h-14 border-2 border-red-300 dark:border-red-700 hover:bg-red-50 dark:hover:bg-red-950 text-red-600 dark:text-red-400 font-semibold"
-              >
-                <X className="h-5 w-5 mr-2" />
-                Forgot
-              </Button>
-              <Button
-                size="lg"
-                onClick={() => handleReview('remember')}
-                disabled={reviewing}
-                className="h-14 bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 font-semibold shadow-md"
-              >
-                <Check className="h-5 w-5 mr-2" />
-                Remember
-              </Button>
-            </div>
-          ) : (
-            <Button
-              size="lg"
-              variant="outline"
-              onClick={handleFlip}
-              className="w-full h-14 border-2 hover:bg-blue-50 dark:hover:bg-blue-950 font-semibold"
-            >
-              <RefreshCw className="h-5 w-5 mr-2" />
-              Show Answer
-            </Button>
-          )}
+            {isFetching ? (
+              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+            ) : (
+              <Play className="mr-2 h-5 w-5" />
+            )}
+            {dueCards.length === 0
+              ? 'No cards due'
+              : `Start review (${dueCards.length})`}
+          </Button>
         </CardContent>
       </Card>
 
-      {/* Quick Stats */}
-      {statistics && (
-        <div className="mt-4 grid grid-cols-3 gap-3 text-center">
-          <div className="p-3 bg-gradient-to-br from-orange-50 to-amber-50 dark:from-orange-950 dark:to-amber-950 rounded-lg border border-orange-200 dark:border-orange-800">
-            <p className="text-[10px] text-orange-600 dark:text-orange-400 font-medium mb-0.5 uppercase tracking-wide">
-              Remaining
+      {!isLoading && dueCards.length === 0 && (
+        <Card className="rounded-2xl">
+          <CardContent className="flex flex-col items-center gap-3 py-8 text-center">
+            <BookOpenCheck className="h-10 w-10 text-emerald-500" aria-hidden />
+            <p className="text-sm text-muted-foreground">
+              All caught up. Add more words to keep learning.
             </p>
-            <p className="text-xl font-bold text-orange-700 dark:text-orange-300">
-              {flashcards.length - currentIndex}
-            </p>
-          </div>
-          <div className="p-3 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 rounded-lg border border-blue-200 dark:border-blue-800">
-            <p className="text-[10px] text-blue-600 dark:text-blue-400 font-medium mb-0.5 uppercase tracking-wide">
-              Total Due
-            </p>
-            <p className="text-xl font-bold text-blue-700 dark:text-blue-300">
-              {statistics.dueForReview}
-            </p>
-          </div>
-          <div className="p-3 bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-950 dark:to-emerald-950 rounded-lg border border-green-200 dark:border-green-800">
-            <p className="text-[10px] text-green-600 dark:text-green-400 font-medium mb-0.5 uppercase tracking-wide">
-              Mastered
-            </p>
-            <p className="text-xl font-bold text-green-700 dark:text-green-300">
-              {statistics.percentMastered.toFixed(0)}%
-            </p>
-          </div>
-        </div>
+            <Button
+              variant="outline"
+              className="h-11"
+              onClick={() => navigate('/vocabulary')}
+            >
+              <Library className="mr-2 h-4 w-4" />
+              Browse vocabulary library
+            </Button>
+          </CardContent>
+        </Card>
       )}
+
+      {session && (
+        <StudySession
+          cards={session}
+          practiceMode={mode}
+          onClose={closeSession}
+        />
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded-xl border bg-card p-3">
+      <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">
+        {label}
+      </dt>
+      <dd className="text-xl font-bold">{value}</dd>
     </div>
   );
 }

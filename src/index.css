@@ -420,3 +420,9 @@
     padding: 0;
   }
 }
+
+/* A full-screen study session owns the whole viewport: hide floating
+   widgets that would otherwise sit on top of its action buttons. */
+body[data-immersive='true'] [data-chatbot-fab] {
+  display: none;
+}
