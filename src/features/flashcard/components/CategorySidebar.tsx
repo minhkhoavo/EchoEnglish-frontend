@@ -26,16 +26,20 @@ import { ConfirmationDialog } from '@/components/ConfirmationDialog';
 interface CategorySidebarProps {
   selectedCategory: string | null;
   onCategorySelect: (categoryId: string | null) => void;
+  /** `drawer` fills a mobile sheet: full width, never collapsed. */
+  variant?: 'sidebar' | 'drawer';
 }
 
 const CategorySidebar: React.FC<CategorySidebarProps> = ({
   selectedCategory,
   onCategorySelect,
+  variant = 'sidebar',
 }) => {
   const dispatch = useDispatch<AppDispatch>();
   const { data: categories = [], isLoading, error } = useGetCategoriesQuery();
   const [deleteCategory] = useDeleteCategoryMutation();
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [collapsedState, setIsCollapsed] = useState(false);
+  const isCollapsed = variant === 'drawer' ? false : collapsedState;
   const [showCategoryOptions, setShowCategoryOptions] = useState<string | null>(
     null
   );
@@ -137,7 +141,7 @@ const CategorySidebar: React.FC<CategorySidebarProps> = ({
   return (
     <>
       <div
-        className={`${isCollapsed ? 'w-16' : 'w-80'} bg-white border-r border-gray-200 flex flex-col transition-all duration-300`}
+        className={`${variant === 'drawer' ? 'w-full h-full' : isCollapsed ? 'w-16' : 'w-80'} bg-white border-r border-gray-200 flex flex-col transition-all duration-300`}
       >
         {/* Header */}
         <div className="p-6 border-b border-gray-200">
@@ -149,7 +153,7 @@ const CategorySidebar: React.FC<CategorySidebarProps> = ({
                   variant="ghost"
                   size="sm"
                   onClick={() => setIsCollapsed(!isCollapsed)}
-                  className="text-gray-500 hover:text-gray-700"
+                  className={`text-gray-500 hover:text-gray-700 ${variant === 'drawer' ? 'hidden' : ''}`}
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>

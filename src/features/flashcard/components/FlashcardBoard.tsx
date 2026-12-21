@@ -26,6 +26,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import CustomPagination from '@/components/CustomPagination.tsx';
 import FlashcardItem from './FlashcardItem';
 import CategorySidebar from './CategorySidebar.tsx';
@@ -52,6 +59,7 @@ import {
   AlertCircle,
   CheckSquare,
   FolderInput,
+  Folder,
 } from 'lucide-react';
 import { sortOptions } from '../types/flashcard.types';
 import type { Flashcard, Category } from '../types/flashcard.types';
@@ -78,6 +86,8 @@ const FlashcardBoard: React.FC = () => {
   const [selectedCards, setSelectedCards] = useState<Set<string>>(new Set());
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  // Below `lg` the category list lives in a drawer instead of a fixed column.
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -294,9 +304,9 @@ const FlashcardBoard: React.FC = () => {
   // Show skeleton loading during initial load
   if (isLoading && flashcards.length === 0) {
     return (
-      <div className="flex h-screen bg-slate-50">
+      <div className="flex min-h-[60dvh] w-full bg-slate-50">
         {/* Sidebar Skeleton */}
-        <div className="w-80 bg-white border-r border-slate-200 p-6">
+        <div className="hidden w-80 border-r border-slate-200 bg-white p-6 lg:block">
           <div className="space-y-4">
             <div className="h-8 bg-slate-200 rounded-lg animate-pulse"></div>
             <div className="h-10 bg-slate-200 rounded-lg animate-pulse"></div>
@@ -312,16 +322,16 @@ const FlashcardBoard: React.FC = () => {
         </div>
 
         {/* Main Content Skeleton */}
-        <div className="flex-1 flex flex-col">
+        <div className="flex min-w-0 flex-1 flex-col">
           {/* Header Skeleton */}
-          <div className="bg-white border-b border-slate-200 p-8">
+          <div className="border-b border-slate-200 bg-white p-4 sm:p-6 lg:p-8">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="space-y-2">
                   <div className="h-8 bg-slate-200 rounded-lg w-64 animate-pulse"></div>
                   <div className="h-4 bg-slate-200 rounded w-48 animate-pulse"></div>
                 </div>
-                <div className="flex gap-3">
+                <div className="hidden gap-3 sm:flex">
                   {[1, 2, 3, 4].map((i) => (
                     <div
                       key={i}
@@ -332,16 +342,16 @@ const FlashcardBoard: React.FC = () => {
               </div>
               <div className="flex gap-4">
                 <div className="h-10 bg-slate-200 rounded-lg flex-1 max-w-md animate-pulse"></div>
-                <div className="h-10 bg-slate-200 rounded-lg w-48 animate-pulse"></div>
-                <div className="h-10 bg-slate-200 rounded-lg w-24 animate-pulse"></div>
-                <div className="h-10 bg-slate-200 rounded-lg w-20 animate-pulse"></div>
+                <div className="hidden h-10 w-48 animate-pulse rounded-lg bg-slate-200 sm:block"></div>
+                <div className="hidden h-10 w-24 animate-pulse rounded-lg bg-slate-200 sm:block"></div>
+                <div className="hidden h-10 w-20 animate-pulse rounded-lg bg-slate-200 sm:block"></div>
               </div>
             </div>
           </div>
 
           {/* Content Skeleton */}
-          <div className="flex-1 p-8">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="flex-1 p-4 sm:p-6 lg:p-8">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6 xl:grid-cols-4">
               {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                 <div
                   key={i}
@@ -357,17 +367,40 @@ const FlashcardBoard: React.FC = () => {
 
   return (
     <div className="flex h-full bg-slate-50">
-      {/* Sidebar */}
-      <CategorySidebar
-        selectedCategory={selectedCategory}
-        onCategorySelect={setSelectedCategory}
-      />
+      {/* Sidebar (desktop) */}
+      <div className="hidden lg:flex">
+        <CategorySidebar
+          selectedCategory={selectedCategory}
+          onCategorySelect={setSelectedCategory}
+        />
+      </div>
+
+      {/* Category drawer (mobile / tablet) */}
+      <Sheet open={categoriesOpen} onOpenChange={setCategoriesOpen}>
+        <SheetContent
+          side="left"
+          className="w-[88vw] max-w-sm gap-0 p-0 lg:hidden"
+        >
+          <SheetHeader className="sr-only">
+            <SheetTitle>Categories</SheetTitle>
+            <SheetDescription>Choose a flashcard category</SheetDescription>
+          </SheetHeader>
+          <CategorySidebar
+            variant="drawer"
+            selectedCategory={selectedCategory}
+            onCategorySelect={(id) => {
+              setSelectedCategory(id);
+              setCategoriesOpen(false);
+            }}
+          />
+        </SheetContent>
+      </Sheet>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         {/* Header */}
-        <div className="bg-white border-b border-slate-200 p-8">
-          <div className="flex items-center justify-between mb-6">
+        <div className="border-b border-slate-200 bg-white p-4 sm:p-6 lg:p-8">
+          <div className="mb-4 flex flex-col gap-4 lg:mb-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="space-y-1">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-slate-100 rounded-lg flex items-center justify-center">
@@ -377,8 +410,8 @@ const FlashcardBoard: React.FC = () => {
                     <LayoutGrid className="w-5 h-5 text-slate-600" />
                   )}
                 </div>
-                <div>
-                  <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">
+                <div className="min-w-0">
+                  <h1 className="truncate text-xl font-semibold text-slate-900 dark:text-white sm:text-2xl">
                     {selectedCategoryName || 'All Flashcards'}
                   </h1>
                   <p className="text-slate-600 dark:text-slate-400 text-sm">
@@ -390,9 +423,18 @@ const FlashcardBoard: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {!selectionMode ? (
                 <>
+                  <Button
+                    variant="outline"
+                    className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-50 lg:hidden"
+                    onClick={() => setCategoriesOpen(true)}
+                    data-testid="open-categories"
+                  >
+                    <Folder size={16} />
+                    Categories
+                  </Button>
                   <CreateEditFlashcardDialog
                     trigger={
                       <Button
@@ -442,8 +484,8 @@ const FlashcardBoard: React.FC = () => {
                   </Button>
                 </>
               ) : (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-3">
+                <div className="flex w-full flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-3">
                     <Badge variant="secondary" className="text-sm px-3 py-1.5">
                       {selectedCards.size} selected
                     </Badge>
@@ -457,7 +499,7 @@ const FlashcardBoard: React.FC = () => {
                         : 'Select All'}
                     </Button>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
                       onClick={() => setBulkMoveOpen(true)}
@@ -493,21 +535,21 @@ const FlashcardBoard: React.FC = () => {
           </div>
 
           {/* Search and Filter Bar */}
-          <div className="flex items-center gap-4">
-            <div className="relative flex-1 max-w-md">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:gap-4">
+            <div className="relative w-full lg:max-w-md lg:flex-1">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-slate-400" />
               <Input
                 placeholder="Search flashcards..."
                 value={searchQuery}
                 onChange={(e) => handleSearch(e.target.value)}
-                className="pl-10 border-slate-300 focus:border-slate-500 focus:ring-slate-500 bg-white"
+                className="h-11 border-slate-300 bg-white pl-10 text-base focus:border-slate-500 focus:ring-slate-500 lg:h-10 lg:text-sm"
                 data-ai-id="flashcard-search-input"
                 data-ai-label="Search flashcards"
                 data-ai-role="search"
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select
                 value={pageSize >= 9999 ? 'all' : pageSize.toString()}
                 onValueChange={(value) => {
@@ -519,7 +561,7 @@ const FlashcardBoard: React.FC = () => {
                   setCurrentPage(1);
                 }}
               >
-                <SelectTrigger className="w-32 border-slate-300 bg-white">
+                <SelectTrigger className="hidden w-32 border-slate-300 bg-white sm:flex">
                   <SelectValue placeholder="Per page" />
                 </SelectTrigger>
                 <SelectContent>
@@ -535,7 +577,7 @@ const FlashcardBoard: React.FC = () => {
                 value={`${sortBy}-${sortDirection}`}
                 onValueChange={handleSortChange}
               >
-                <SelectTrigger className="w-48 border-slate-300 bg-white">
+                <SelectTrigger className="basis-full border-slate-300 bg-white sm:w-48 sm:basis-auto">
                   <ArrowUpDown className="h-4 w-4 mr-2 text-slate-500" />
                   <SelectValue placeholder="Sort by" />
                 </SelectTrigger>
@@ -568,7 +610,7 @@ const FlashcardBoard: React.FC = () => {
                 )}
               </Button>
 
-              <div className="border-l border-slate-300 pl-2 ml-2">
+              <div className="ml-auto border-l border-slate-300 pl-2 sm:ml-2">
                 <div className="flex rounded-lg border border-slate-300 bg-slate-100 dark:bg-slate-800 overflow-hidden">
                   <Button
                     variant={viewMode === 'grid' ? 'default' : 'ghost'}
@@ -603,8 +645,8 @@ const FlashcardBoard: React.FC = () => {
 
           {/* Advanced Filters */}
           {showFilters && (
-            <div className="mt-6 p-4 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="flex items-center gap-4 flex-wrap">
+            <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 lg:mt-6">
+              <div className="flex flex-wrap items-end gap-4">
                 <div>
                   <label className="text-sm font-medium text-slate-700 mb-1 block">
                     Difficulty
@@ -675,7 +717,7 @@ const FlashcardBoard: React.FC = () => {
         </div>
 
         {/* Content Area */}
-        <div className="flex-1 p-8 overflow-auto">
+        <div className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
           {isServerDisconnected ? (
             <div className="text-center py-12">
               <div className="w-24 h-24 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -727,8 +769,8 @@ const FlashcardBoard: React.FC = () => {
               <div
                 className={cn(
                   viewMode === 'grid'
-                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-6'
-                    : 'space-y-4'
+                    ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6'
+                    : 'space-y-3 sm:space-y-4'
                 )}
               >
                 {paginatedFlashcards.map((flashcard) => (
