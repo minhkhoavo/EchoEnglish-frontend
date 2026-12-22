@@ -115,3 +115,26 @@ export function splitByWords(
   );
   return text.split(pattern);
 }
+
+/**
+ * Split `text` around exact phrases (case-insensitive, longest first) so they
+ * can be wrapped in <mark>: [plain, match, plain, match, ...]. Used to point
+ * at the words the AI says are wrong.
+ */
+export function splitByPhrases(text: string, phrases: string[]): string[] {
+  const cleaned = [...new Set(phrases.map((p) => p.trim()).filter(Boolean))]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp);
+  if (!cleaned.length) return [text];
+  return text.split(new RegExp(`(${cleaned.join('|')})`, 'gi'));
+}
+
+/** Fisher-Yates; returns a new array. */
+export function shuffle<T>(items: readonly T[], random = Math.random): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}

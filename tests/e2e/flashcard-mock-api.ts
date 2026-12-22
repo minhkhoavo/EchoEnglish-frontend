@@ -61,7 +61,9 @@ export interface ApiCalls {
   submits: Array<{ flashcardId: string; result: string }>;
   checks: Array<{ itemId: string; answer: string; revealedTarget: boolean }>;
   sentenceRequests: string[][];
-  feedbackRequests: number;
+  /** POST /flashcards/ bodies (flashcards added from tapped words). */
+  created: Array<Record<string, unknown>>;
+  aiChecks: number;
 }
 
 const ok = (route: Route, data: unknown) =>
@@ -81,7 +83,8 @@ export async function mockFlashcardApi(
     submits: [],
     checks: [],
     sentenceRequests: [],
-    feedbackRequests: 0,
+    created: [],
+    aiChecks: 0,
   };
 
   await page.route(`${API}/**`, async (route) => {
@@ -131,9 +134,32 @@ export async function mockFlashcardApi(
       ]);
     }
     if (path === '/flashcards/' || path === '/flashcards') {
+      if (method === 'POST') {
+        calls.created.push(body);
+        return ok(route, { _id: 'new1', ...body });
+      }
       return ok(
         route,
-        DUE_CARDS.map((c) => ({
+        [
+          ...DUE_CARDS,
+          // Not due: only the random mode can reach these.
+          card({
+            _id: 'k4',
+            front: 'invoice',
+            back: 'hoá đơn',
+            level_memory: 3,
+            reviewCount: 5,
+            nextReviewDate: '2027-06-01T00:00:00Z',
+          }),
+          card({
+            _id: 'k5',
+            front: 'supplier',
+            back: 'nhà cung cấp',
+            level_memory: 3,
+            reviewCount: 5,
+            nextReviewDate: '2027-06-01T00:00:00Z',
+          }),
+        ].map((c) => ({
           ...c,
           category: 'c1',
           tags: ['toeic'],
@@ -160,36 +186,64 @@ export async function mockFlashcardApi(
     }
     if (path === '/flashcards/practice/check') {
       calls.checks.push(body);
-      const word = body.itemId === 'p1' ? 'contract' : 'negotiate';
-      const hasWord = String(body.answer).toLowerCase().includes(word);
-      const long = String(body.answer).split(/\s+/).length >= 3;
-      const verdict = hasWord ? (long ? 'correct' : 'almost') : 'incorrect';
+      calls.aiChecks += 1;
+      const p1 = body.itemId === 'p1';
+      const word = p1 ? 'contract' : 'negotiate';
+      const answer = String(body.answer);
+      const hasWord = answer.toLowerCase().includes(word);
+      const modelAnswer = p1
+        ? 'The company signed a new contract yesterday.'
+        : 'We need to negotiate the price with the supplier.';
+      if (!hasWord) {
+        return ok(route, {
+          verdict: 'incorrect',
+          usedTarget: false,
+          score: 18,
+          feedback: `Câu dịch đúng ý nhưng bạn chưa dùng từ “${word}”.`,
+          strengths: ['Dùng đúng thì quá khứ "signed".'],
+          mistakes: [
+            {
+              type: 'missing',
+              wrong: '',
+              correct: word,
+              explanation: `Bài tập yêu cầu dùng từ “${word}”.`,
+            },
+          ],
+          corrected: modelAnswer,
+          modelAnswer,
+          suggestedResult: 'forgot',
+        });
+      }
+      if (/^company/i.test(answer)) {
+        return ok(route, {
+          verdict: 'almost',
+          usedTarget: true,
+          score: 68,
+          feedback: 'Đúng ý và dùng đúng từ, nhưng thiếu mạo từ.',
+          strengths: [`Dùng đúng từ “${word}”.`],
+          mistakes: [
+            {
+              type: 'grammar',
+              wrong: 'Company',
+              correct: 'The company',
+              explanation: 'Danh từ đếm được số ít cần mạo từ "the".',
+            },
+          ],
+          corrected: 'The company signed a new contract yesterday.',
+          modelAnswer,
+          suggestedResult: body.revealedTarget ? 'forgot' : 'remember',
+        });
+      }
       return ok(route, {
-        verdict,
-        score: hasWord ? 0.8 : 0.2,
-        targetMatch: hasWord ? 'exact' : 'none',
-        matchedForm: hasWord ? word : undefined,
-        bestReference:
-          body.itemId === 'p1'
-            ? 'The company signed a new contract yesterday.'
-            : 'We need to negotiate the price with the supplier.',
-        references: [
-          body.itemId === 'p1'
-            ? 'The company signed a new contract yesterday.'
-            : 'We need to negotiate the price with the supplier.',
-          'Our firm signed the new contract yesterday.',
-        ],
-        missingWords: hasWord ? [] : ['company', 'signed'],
-        answerTokenCount: String(body.answer).split(/\s+/).length,
-        suggestedResult:
-          hasWord && !body.revealedTarget ? 'remember' : 'forgot',
-      });
-    }
-    if (path === '/flashcards/practice/feedback') {
-      calls.feedbackRequests += 1;
-      return ok(route, {
-        feedback: 'Câu của bạn đúng ý.\n- Thêm "the" trước "contract".',
-        corrected: 'The company signed the contract yesterday.',
+        verdict: 'correct',
+        usedTarget: true,
+        score: 96,
+        feedback: 'Câu dịch chính xác và tự nhiên.',
+        strengths: [`Dùng đúng từ “${word}”.`, 'Thì quá khứ đơn chính xác.'],
+        mistakes: [],
+        corrected: answer,
+        modelAnswer,
+        suggestedResult: body.revealedTarget ? 'forgot' : 'remember',
       });
     }
     // Unmocked endpoints (header credits, notifications…) behave like a

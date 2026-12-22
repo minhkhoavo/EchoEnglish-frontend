@@ -31,6 +31,11 @@ import {
 interface StudySessionProps {
   cards: StudyCard[];
   practiceMode: PracticeMode;
+  /**
+   * false = free practice (random mix): ratings are not sent to the review
+   * scheduler, so practising ahead never distorts the spaced-repetition plan.
+   */
+  recordProgress?: boolean;
   onClose: () => void;
 }
 
@@ -47,6 +52,7 @@ const GIVE_UP_MS = 12_000;
 export function StudySession({
   cards,
   practiceMode,
+  recordProgress = true,
   onClose,
 }: StudySessionProps) {
   const [queue, setQueue] = useState<QueueEntry[]>(() =>
@@ -111,7 +117,7 @@ export function StudySession({
   const rate = useCallback(
     async (result: 'remember' | 'forgot', verdict?: PracticeVerdict) => {
       if (!entry || submitting) return;
-      if (!entry.again) {
+      if (!entry.again && recordProgress) {
         try {
           await submitReview({
             flashcardId: entry.card._id,
@@ -134,7 +140,7 @@ export function StudySession({
       }
       advance();
     },
-    [entry, submitting, submitReview, advance]
+    [entry, submitting, submitReview, advance, recordProgress]
   );
 
   // Desktop shortcuts: Space flips, ←/→ (or 1/2) rate once the card is open.
@@ -206,6 +212,7 @@ export function StudySession({
               stats={stats}
               onDone={onClose}
               hasPractice={practiceMode !== 'off'}
+              recorded={recordProgress}
             />
           ) : waiting || !entry || !phase ? (
             <Waiting
@@ -336,10 +343,12 @@ function Summary({
   stats,
   onDone,
   hasPractice,
+  recorded,
 }: {
   stats: ReturnType<typeof emptyStats>;
   onDone: () => void;
   hasPractice: boolean;
+  recorded: boolean;
 }) {
   const reviewed = stats.remembered + stats.forgot;
   const accuracy =
@@ -358,6 +367,14 @@ function Summary({
             {reviewed} card{reviewed === 1 ? '' : 's'} reviewed · {accuracy}%
             remembered
           </p>
+          {!recorded && (
+            <p
+              className="mt-1 text-xs text-muted-foreground"
+              data-testid="summary-free-practice"
+            >
+              Free practice: your review schedule was not changed.
+            </p>
+          )}
         </div>
         <dl className="grid w-full grid-cols-2 gap-3">
           <div className="rounded-2xl border bg-emerald-50 p-4 dark:bg-emerald-950/40">

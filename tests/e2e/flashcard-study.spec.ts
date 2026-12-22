@@ -24,6 +24,48 @@ test.describe('study hub', () => {
   });
 });
 
+test.describe('random mode', () => {
+  test('practises a random mix of all cards without touching the schedule', async ({
+    page,
+  }, info) => {
+    const calls = await mockFlashcardApi(page);
+    await page.goto('/flashcards?tab=review');
+    await expect(page.getByTestId('order-hint')).toContainText('scheduled');
+
+    await page.getByTestId('order-random').click();
+    await expect(page.getByTestId('order-hint')).toContainText('not changed');
+    // 5 cards exist, 3 of them due: random mode reaches all of them.
+    await expect(page.getByTestId('start-session')).toContainText('(5)');
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: `test-results/shots/${info.project.name}-hub-random.png`,
+    });
+
+    await page.getByTestId('start-session').click();
+    for (let n = 0; n < 5; n++) {
+      await page.getByTestId('show-answer').click();
+      await page.getByTestId('rate-remember').click();
+    }
+    await expect(page.getByTestId('summary-title')).toBeVisible();
+    await expect(page.getByTestId('summary-free-practice')).toBeVisible();
+    // Free practice: nothing is sent to the review scheduler.
+    expect(calls.submits).toEqual([]);
+  });
+
+  test('can be narrowed to one category', async ({ page }) => {
+    await mockFlashcardApi(page);
+    await page.goto('/flashcards?tab=review');
+    await page.getByTestId('order-random').click();
+    await page.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: 'Travel' }).click();
+    // The mock has no Travel cards.
+    await expect(page.getByTestId('start-session')).toBeDisabled();
+    await expect(page.getByTestId('start-session')).toContainText(
+      'No cards to practise'
+    );
+  });
+});
+
 test.describe('classic flip session', () => {
   test('flip, rate with buttons, finish and see the summary', async ({
     page,
@@ -170,11 +212,15 @@ test.describe('translate-with-the-word practice', () => {
       path: `test-results/shots/${info.project.name}-practice-result.png`,
     });
 
-    // Optional AI feedback is only requested on demand.
-    await expect.poll(() => calls.feedbackRequests).toBe(0);
-    await page.getByRole('button', { name: 'Ask AI for feedback' }).click();
-    await expect(page.getByTestId('ai-feedback')).toContainText('đúng ý');
-    await expect.poll(() => calls.feedbackRequests).toBe(1);
+    // The AI grades on submit: feedback, score and what was right are there
+    // without a second tap.
+    await expect(page.getByTestId('ai-feedback')).toContainText('chính xác');
+    await expect(page.getByTestId('practice-score')).toHaveText('96/100');
+    await expect(page.getByTestId('practice-strengths')).toContainText(
+      'Thì quá khứ đơn'
+    );
+    await expect(page.getByTestId('practice-mistake')).toHaveCount(0);
+    expect(calls.aiChecks).toBe(1);
 
     await page.getByTestId('rate-remember').click();
     await expect
@@ -223,7 +269,102 @@ test.describe('translate-with-the-word practice', () => {
       'data-verdict',
       'incorrect'
     );
-    await expect(page.getByText('Words you could add')).toBeVisible();
+    const mistake = page.getByTestId('practice-mistake');
+    await expect(mistake).toHaveCount(1);
+    await expect(mistake).toContainText('Missing');
+    await expect(mistake).toContainText('contract');
+  });
+
+  test('detailed grading: what is right, what is wrong and why', async ({
+    page,
+  }, info) => {
+    await mockFlashcardApi(page);
+    await page.goto('/flashcards?tab=review');
+    await page.getByTestId('start-session').click();
+    await page.getByTestId('show-answer').click();
+    await page.getByTestId('start-practice').click();
+    await page
+      .getByTestId('practice-input')
+      .fill('Company signed a new contract yesterday');
+    await page.getByTestId('practice-check').click();
+
+    await expect(page.getByTestId('practice-verdict')).toHaveAttribute(
+      'data-verdict',
+      'almost'
+    );
+    await expect(page.getByTestId('practice-score')).toHaveText('68/100');
+    await expect(page.getByTestId('practice-strengths')).toContainText(
+      'contract'
+    );
+    const mistake = page.getByTestId('practice-mistake');
+    await expect(mistake).toHaveCount(1);
+    await expect(mistake).toContainText('Grammar');
+    await expect(mistake).toContainText('Company');
+    await expect(mistake).toContainText('The company');
+    await expect(mistake).toContainText('mạo từ');
+
+    // The wrong words are pointed out inside the learner's own answer.
+    await expect(page.getByTestId('your-answer').locator('mark')).toHaveText(
+      'Company'
+    );
+    await expect(page.getByTestId('corrected-answer')).toContainText(
+      'The company signed'
+    );
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: `test-results/shots/${info.project.name}-practice-detailed.png`,
+      fullPage: true,
+    });
+  });
+
+  test('tapping an unknown word lists it below, to type along and save', async ({
+    page,
+  }, info) => {
+    const calls = await mockFlashcardApi(page);
+    await page.goto('/flashcards?tab=review');
+    await page.getByTestId('start-session').click();
+    await page.getByTestId('show-answer').click();
+    await page.getByTestId('start-practice').click();
+
+    await expect(page.getByTestId('word-tray')).toHaveCount(0);
+    await page.getByTestId('chunk').nth(1).click(); // "đã ký" -> signed
+    await page.keyboard.press('Escape');
+    await page.getByTestId('chunk').nth(3).click(); // "hôm qua." -> yesterday
+    await page.keyboard.press('Escape');
+
+    const words = page.getByTestId('tray-word');
+    await expect(words).toHaveCount(2);
+    await expect(words.nth(0)).toContainText('signed');
+    await expect(words.nth(0)).toContainText('đã ký');
+    await expect(words.nth(1)).toContainText('yesterday');
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: `test-results/shots/${info.project.name}-practice-tray.png`,
+    });
+
+    // Tapping the same word again does not duplicate it.
+    await page.getByTestId('chunk').nth(1).click();
+    await page.keyboard.press('Escape');
+    await expect(words).toHaveCount(2);
+
+    // One tap saves it as a flashcard in the card's category.
+    await words.nth(0).getByTestId('tray-add-flashcard').click();
+    await expect(words.nth(0)).toContainText('Saved');
+    await expect
+      .poll(() => calls.created[0])
+      .toMatchObject({ front: 'signed', back: 'đã ký', category: 'c1' });
+    await expect(words.nth(0).getByTestId('tray-add-flashcard')).toBeDisabled();
+
+    // Words can be dismissed, and typing along still works.
+    await words
+      .nth(1)
+      .getByRole('button', { name: /Remove/ })
+      .click();
+    await expect(words).toHaveCount(1);
+    await page
+      .getByTestId('practice-input')
+      .fill('The company signed a new contract yesterday');
+    await expect(page.getByTestId('practice-check')).toBeEnabled();
   });
 
   test('skipping the exercise falls back to the flashcard', async ({

@@ -5,7 +5,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import type { PracticeItem } from '../types/practice.types';
+import type { PracticeChunk, PracticeItem } from '../types/practice.types';
 
 interface SentenceChipsProps {
   item: PracticeItem;
@@ -13,6 +13,8 @@ interface SentenceChipsProps {
   hintLevel: 0 | 1 | 2;
   word: string;
   onHint: (level: 1 | 2) => void;
+  /** A word the learner tapped because they do not know it. */
+  onCollect?: (chunk: PracticeChunk) => void;
 }
 
 /** "c _ _ _ _ _ _ t" style mask of the target word. */
@@ -40,6 +42,7 @@ export function SentenceChips({
   hintLevel,
   word,
   onHint,
+  onCollect,
 }: SentenceChipsProps) {
   if (item.chunks.length === 0) {
     return (
@@ -64,6 +67,9 @@ export function SentenceChips({
             <PopoverTrigger asChild>
               <button
                 type="button"
+                onClick={() => {
+                  if (!chunk.isTarget && chunk.en) onCollect?.(chunk);
+                }}
                 data-testid={chunk.isTarget ? 'chunk-target' : 'chunk'}
                 className={cn(
                   'inline rounded-lg px-1.5 py-0.5 text-left underline decoration-dotted decoration-2 underline-offset-4 transition-colors',
@@ -116,11 +122,18 @@ export function SentenceChips({
                   </div>
                 </div>
               ) : (
-                <p>
-                  <span className="font-semibold">{chunk.vi}</span>
-                  <span className="text-muted-foreground"> → </span>
-                  {chunk.en || '—'}
-                </p>
+                <div className="space-y-1">
+                  <p>
+                    <span className="font-semibold">{chunk.vi}</span>
+                    <span className="text-muted-foreground"> → </span>
+                    {chunk.en || '—'}
+                  </p>
+                  {chunk.en && onCollect && (
+                    <p className="text-xs text-muted-foreground">
+                      Added below — type it in your sentence.
+                    </p>
+                  )}
+                </div>
               )}
             </PopoverContent>
           </Popover>

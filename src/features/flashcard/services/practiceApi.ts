@@ -2,7 +2,6 @@ import { api } from '../../../core/api/api';
 import type { ApiResponse } from '../types/flashcard.types';
 import type {
   PracticeCheckResult,
-  PracticeFeedback,
   PracticeSentencesResponse,
 } from '../types/practice.types';
 
@@ -21,7 +20,7 @@ export const practiceApi = api.injectEndpoints({
       transformResponse: (response: ApiResponse<PracticeSentencesResponse>) =>
         response.data,
     }),
-    // Deterministic grading, no LLM.
+    // Graded by the AI (a few seconds), which also explains the mistakes.
     checkPracticeAnswer: builder.mutation<
       PracticeCheckResult,
       { itemId: string; answer: string; revealedTarget: boolean }
@@ -34,24 +33,10 @@ export const practiceApi = api.injectEndpoints({
       transformResponse: (response: ApiResponse<PracticeCheckResult>) =>
         response.data,
     }),
-    // Optional, user-triggered AI feedback.
-    getPracticeFeedback: builder.mutation<
-      PracticeFeedback,
-      { itemId: string; answer: string }
-    >({
-      query: (body) => ({
-        url: '/flashcards/practice/feedback',
-        method: 'POST',
-        data: body,
-      }),
-      transformResponse: (response: ApiResponse<PracticeFeedback>) =>
-        response.data,
-    }),
   }),
 });
 
 export const {
   useGetPracticeSentencesMutation,
   useCheckPracticeAnswerMutation,
-  useGetPracticeFeedbackMutation,
 } = practiceApi;

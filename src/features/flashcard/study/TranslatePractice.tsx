@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import {
+  ArrowRight,
   Check,
   CheckCircle2,
   CircleDashed,
@@ -14,19 +15,17 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import {
-  useCheckPracticeAnswerMutation,
-  useGetPracticeFeedbackMutation,
-} from '../services/practiceApi';
+import { useCheckPracticeAnswerMutation } from '../services/practiceApi';
 import type {
+  PracticeChunk,
   PracticeCheckResult,
-  PracticeFeedback,
   PracticeItem,
   PracticeVerdict,
 } from '../types/practice.types';
 import { SentenceChips, maskWord } from './SentenceChips';
 import { StudyBody, StudyFooter } from './StudyLayout';
-import { splitByWords } from './studyPlan';
+import { WordTray } from './WordTray';
+import { splitByPhrases, splitByWords } from './studyPlan';
 import type { StudyCard } from './studyPlan';
 
 interface TranslatePracticeProps {
@@ -61,23 +60,41 @@ const VERDICT_STYLE: Record<
   },
 };
 
+const MISTAKE_LABEL: Record<string, string> = {
+  grammar: 'Grammar',
+  word_choice: 'Word choice',
+  spelling: 'Spelling',
+  missing: 'Missing',
+  naturalness: 'Naturalness',
+};
+
 function Highlighted({
   text,
   words,
   mode,
+  tone = 'target',
 }: {
   text: string;
   words: string[];
-  mode: 'exact' | 'prefix';
+  mode: 'exact' | 'prefix' | 'phrase';
+  tone?: 'target' | 'wrong';
 }) {
-  const parts = splitByWords(text, words, mode);
+  const parts =
+    mode === 'phrase'
+      ? splitByPhrases(text, words)
+      : splitByWords(text, words, mode);
   return (
     <>
       {parts.map((part, i) =>
         i % 2 === 1 ? (
           <mark
             key={i}
-            className="rounded bg-amber-200 px-0.5 text-inherit dark:bg-amber-700/60"
+            className={cn(
+              'rounded px-0.5 text-inherit',
+              tone === 'wrong'
+                ? 'bg-red-200 underline decoration-red-500 decoration-wavy dark:bg-red-900/60'
+                : 'bg-amber-200 dark:bg-amber-700/60'
+            )}
           >
             {part}
           </mark>
@@ -91,7 +108,7 @@ function Highlighted({
 
 /**
  * "Translate this Vietnamese sentence into English using the word you are
- * learning". Grading is instant and deterministic; AI feedback is opt-in.
+ * learning". The AI grades the sentence and explains it (in Vietnamese).
  */
 export function TranslatePractice({
   card,
@@ -103,15 +120,20 @@ export function TranslatePractice({
   const [answer, setAnswer] = useState('');
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
   const [result, setResult] = useState<PracticeCheckResult | null>(null);
-  const [feedback, setFeedback] = useState<PracticeFeedback | null>(null);
+  // Words the learner tapped because they do not know them.
+  const [collected, setCollected] = useState<PracticeChunk[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const [check, { isLoading: checking }] = useCheckPracticeAnswerMutation();
-  const [askAi, { isLoading: askingAi }] = useGetPracticeFeedbackMutation();
 
   const revealed = hintLevel === 2;
   const trimmed = answer.trim();
   const canCheck = trimmed.length > 0 && !checking;
+
+  const collect = (chunk: PracticeChunk) =>
+    setCollected((prev) =>
+      prev.some((w) => w.en === chunk.en) ? prev : [...prev, chunk]
+    );
 
   const raiseHint = (level: 1 | 2) =>
     setHintLevel((prev) => (level > prev ? level : prev));
@@ -127,17 +149,9 @@ export function TranslatePractice({
         }).unwrap()
       );
     } catch {
-      toast.error('Could not check your answer. Please try again.');
-    }
-  };
-
-  const handleAskAi = async () => {
-    try {
-      setFeedback(
-        await askAi({ itemId: item.itemId, answer: trimmed }).unwrap()
+      toast.error(
+        'The AI could not check your answer right now. Try again, or skip this exercise.'
       );
-    } catch {
-      toast.error('AI feedback is unavailable right now. Try again later.');
     }
   };
 
@@ -152,10 +166,7 @@ export function TranslatePractice({
   if (result) {
     const style = VERDICT_STYLE[result.verdict];
     const suggested = revealed ? 'forgot' : result.suggestedResult;
-    const matched = (result.matchedForm ?? '').split(/\s+/);
-    const otherAnswers = result.references.filter(
-      (r) => r !== result.bestReference
-    );
+    const wordParts = card.front.split(/\s+/);
 
     return (
       <>
@@ -171,99 +182,148 @@ export function TranslatePractice({
               {style.title}
             </p>
             <p className="mt-1 text-sm">
-              {result.targetMatch === 'none'
+              {!result.usedTarget
                 ? `Try to use “${card.front}” in your sentence.`
                 : result.verdict === 'correct'
                   ? `You used “${card.front}” correctly.`
-                  : `You used “${card.front}”, but the rest differs from the model answer.`}
+                  : `You used “${card.front}” — see the notes below.`}
               {revealed && ' You revealed the word, so this counts as Forgot.'}
             </p>
           </div>
 
-          <section aria-label="Your answer" className="space-y-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Your answer
+          <section
+            aria-label="AI feedback"
+            className="space-y-2 rounded-2xl border border-violet-200 bg-violet-50 p-4 text-sm dark:border-violet-800 dark:bg-violet-950/40"
+            data-testid="ai-feedback"
+          >
+            <h3 className="flex items-center gap-1 font-semibold text-violet-800 dark:text-violet-200">
+              <Sparkles className="h-4 w-4" aria-hidden /> AI feedback
+              <span
+                className="ml-auto rounded-full bg-violet-200 px-2 py-0.5 text-xs font-bold text-violet-900 dark:bg-violet-800 dark:text-violet-100"
+                data-testid="practice-score"
+              >
+                {result.score}/100
+              </span>
             </h3>
-            <p className="rounded-xl border bg-card p-3 text-base [overflow-wrap:anywhere]">
-              <Highlighted text={trimmed} words={matched} mode="exact" />
+            <p className="whitespace-pre-line [overflow-wrap:anywhere]">
+              {result.feedback}
             </p>
           </section>
 
-          <section aria-label="Model answer" className="space-y-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Model answer
-            </h3>
-            <p
-              className="rounded-xl border bg-card p-3 text-base [overflow-wrap:anywhere]"
-              data-testid="model-answer"
+          {result.strengths.length > 0 && (
+            <section
+              aria-label="What you got right"
+              className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm dark:border-emerald-900 dark:bg-emerald-950/40"
+              data-testid="practice-strengths"
             >
-              <Highlighted
-                text={result.bestReference}
-                words={card.front.split(/\s+/)}
-                mode="prefix"
-              />
-            </p>
-            {otherAnswers.length > 0 && (
-              <details className="text-sm text-muted-foreground">
-                <summary className="cursor-pointer py-1">
-                  Other accepted translations
-                </summary>
-                <ul className="list-disc space-y-1 pl-5 pt-1">
-                  {otherAnswers.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </section>
-
-          {result.missingWords.length > 0 && (
-            <section aria-label="Words to add" className="space-y-1">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Words you could add
+              <h3 className="flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-200">
+                <CheckCircle2 className="h-4 w-4" aria-hidden /> What you got
+                right
               </h3>
-              <ul className="flex flex-wrap gap-2">
-                {result.missingWords.map((w) => (
+              <ul className="list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+                {result.strengths.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {result.mistakes.length > 0 && (
+            <section
+              aria-label="What to fix"
+              className="space-y-2"
+              data-testid="practice-mistakes"
+            >
+              <h3 className="flex items-center gap-1 text-sm font-semibold text-red-700 dark:text-red-300">
+                <XCircle className="h-4 w-4" aria-hidden /> What to fix (
+                {result.mistakes.length})
+              </h3>
+              <ul className="space-y-2">
+                {result.mistakes.map((m, i) => (
                   <li
-                    key={w}
-                    className="rounded-full bg-muted px-3 py-1 text-sm"
+                    key={`${m.wrong}-${m.correct}-${i}`}
+                    className="space-y-1.5 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm dark:border-red-900 dark:bg-red-950/40"
+                    data-testid="practice-mistake"
                   >
-                    {w}
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="rounded-full bg-red-200 px-2 py-0.5 text-[11px] font-semibold uppercase text-red-900 dark:bg-red-800 dark:text-red-100">
+                        {MISTAKE_LABEL[m.type] ?? 'Note'}
+                      </span>
+                      {m.wrong && (
+                        <span className="font-medium text-red-700 line-through decoration-2 dark:text-red-300">
+                          {m.wrong}
+                        </span>
+                      )}
+                      {m.wrong && m.correct && (
+                        <ArrowRight
+                          className="h-4 w-4 text-muted-foreground"
+                          aria-label="should be"
+                        />
+                      )}
+                      {m.correct && (
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                          {m.wrong ? m.correct : `Add: ${m.correct}`}
+                        </span>
+                      )}
+                    </p>
+                    <p className="[overflow-wrap:anywhere]">{m.explanation}</p>
                   </li>
                 ))}
               </ul>
             </section>
           )}
 
-          {feedback ? (
-            <section
-              aria-label="AI feedback"
-              className="space-y-2 rounded-2xl border border-violet-200 bg-violet-50 p-4 text-sm dark:border-violet-800 dark:bg-violet-950/40"
-              data-testid="ai-feedback"
+          <section aria-label="Your answer" className="space-y-1">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Your answer
+            </h3>
+            <p
+              className="rounded-xl border bg-card p-3 text-base [overflow-wrap:anywhere]"
+              data-testid="your-answer"
             >
-              <h3 className="flex items-center gap-1 font-semibold text-violet-800 dark:text-violet-200">
-                <Sparkles className="h-4 w-4" aria-hidden /> AI feedback
+              <Highlighted
+                text={trimmed}
+                words={result.mistakes.map((m) => m.wrong)}
+                mode="phrase"
+                tone="wrong"
+              />
+            </p>
+          </section>
+
+          {result.corrected && (
+            <section aria-label="Improved sentence" className="space-y-1">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Improved sentence
               </h3>
-              <p className="whitespace-pre-line">{feedback.feedback}</p>
-              {feedback.corrected && (
-                <p className="font-medium">{feedback.corrected}</p>
-              )}
+              <p
+                className="rounded-xl border bg-card p-3 text-base [overflow-wrap:anywhere]"
+                data-testid="corrected-answer"
+              >
+                <Highlighted
+                  text={result.corrected}
+                  words={wordParts}
+                  mode="prefix"
+                />
+              </p>
             </section>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleAskAi}
-              disabled={askingAi}
-              className="h-11 self-start"
-            >
-              {askingAi ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Sparkles className="mr-2 h-4 w-4" />
-              )}
-              Ask AI for feedback
-            </Button>
+          )}
+
+          {result.modelAnswer && result.modelAnswer !== result.corrected && (
+            <section aria-label="Model answer" className="space-y-1">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Example translation
+              </h3>
+              <p
+                className="rounded-xl border bg-card p-3 text-base [overflow-wrap:anywhere]"
+                data-testid="model-answer"
+              >
+                <Highlighted
+                  text={result.modelAnswer}
+                  words={wordParts}
+                  mode="prefix"
+                />
+              </p>
+            </section>
           )}
         </StudyBody>
 
@@ -321,6 +381,7 @@ export function TranslatePractice({
           hintLevel={hintLevel}
           word={card.front}
           onHint={raiseHint}
+          onCollect={collect}
         />
 
         <p
@@ -347,6 +408,14 @@ export function TranslatePractice({
             Tap any underlined word for its meaning.
           </p>
         )}
+
+        <WordTray
+          words={collected}
+          categoryId={card.category?._id}
+          onRemove={(w) =>
+            setCollected((prev) => prev.filter((x) => x.en !== w.en))
+          }
+        />
 
         <div className="space-y-2">
           <label htmlFor="practice-answer" className="sr-only">
@@ -386,7 +455,7 @@ export function TranslatePractice({
             ) : (
               <Check className="mr-2 h-5 w-5" />
             )}
-            Check
+            {checking ? 'Checking with AI…' : 'Check'}
           </Button>
           <Button
             type="button"

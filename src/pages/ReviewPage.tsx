@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BookOpenCheck,
@@ -7,6 +7,7 @@ import {
   Loader2,
   PenLine,
   Play,
+  Shuffle,
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -29,10 +30,14 @@ import {
   useGetDueFlashcardsQuery,
   useGetReviewStatisticsQuery,
 } from '../features/vocabulary/services/reviewApi';
-import { useGetCategoriesQuery } from '../features/flashcard/services/flashcardApi';
+import {
+  useGetCategoriesQuery,
+  useGetFlashcardsQuery,
+} from '../features/flashcard/services/flashcardApi';
 import type { Category } from '../features/flashcard/types/flashcard.types';
 import type { PracticeMode } from '../features/flashcard/types/practice.types';
 import { StudySession } from '../features/flashcard/study/StudySession';
+import { shuffle } from '../features/flashcard/study/studyPlan';
 import type { StudyCard } from '../features/flashcard/study/studyPlan';
 
 const MODE_KEY = 'echo.flashcard.practiceMode';
@@ -48,6 +53,21 @@ const MODES: Array<{ value: PracticeMode; label: string; hint: string }> = [
     value: 'all',
     label: 'All cards',
     hint: 'Translate a sentence for every card',
+  },
+];
+
+type Order = 'due' | 'random';
+
+const ORDERS: Array<{ value: Order; label: string; hint: string }> = [
+  {
+    value: 'due',
+    label: 'Due cards',
+    hint: 'Cards scheduled for review today',
+  },
+  {
+    value: 'random',
+    label: 'Random mix',
+    hint: 'A random pick from your cards (free practice: your review schedule is not changed)',
   },
 ];
 
@@ -71,7 +91,11 @@ export default function ReviewPage() {
   const [categoryId, setCategoryId] = useState('all');
   const [limit, setLimit] = useState(20);
   const [mode, setMode] = useState<PracticeMode>(readMode);
-  const [session, setSession] = useState<StudyCard[] | null>(null);
+  const [order, setOrder] = useState<Order>('due');
+  const [session, setSession] = useState<{
+    cards: StudyCard[];
+    record: boolean;
+  } | null>(null);
 
   const { data: categories = [] } = useGetCategoriesQuery();
   const scope = categoryId === 'all' ? undefined : categoryId;
@@ -82,6 +106,23 @@ export default function ReviewPage() {
     refetch,
   } = useGetDueFlashcardsQuery({ limit, categoryId: scope });
   const { data: stats } = useGetReviewStatisticsQuery({ categoryId: scope });
+  const { data: allCards = [], isLoading: loadingAll } = useGetFlashcardsQuery(
+    undefined,
+    { skip: order !== 'random' }
+  );
+
+  // Random mode draws from every card of the chosen category.
+  const randomPool = useMemo(
+    () =>
+      allCards.filter((c) => {
+        if (!scope) return true;
+        const cat = c.category as unknown;
+        const id =
+          typeof cat === 'string' ? cat : (cat as { _id?: string })?._id;
+        return id === scope;
+      }),
+    [allCards, scope]
+  );
 
   useEffect(() => {
     try {
@@ -95,6 +136,42 @@ export default function ReviewPage() {
   const newCount = dueCards.filter(
     (c) => (c.reviewCount ?? 0) === 0 && (c.level_memory ?? 0) === 0
   ).length;
+
+  const startSession = () => {
+    if (order === 'due') {
+      setSession({ cards: dueCards, record: true });
+      return;
+    }
+    const categoryName = (id: string) =>
+      categories.find((c) => c._id === id)?.name ?? '';
+    const cards = shuffle(randomPool)
+      .slice(0, limit)
+      .map((c): StudyCard => {
+        const raw = c as unknown as Record<string, unknown>;
+        const cat = c.category as unknown;
+        const catId =
+          typeof cat === 'string' ? cat : (cat as { _id?: string })?._id;
+        return {
+          _id: c._id ?? '',
+          front: c.front,
+          back: c.back,
+          difficulty: c.difficulty,
+          level_memory: Number(raw.level_memory ?? 0),
+          reviewCount: Number(raw.reviewCount ?? 0),
+          source: c.source,
+          phonetic: c.phonetic,
+          category: catId
+            ? { _id: catId, name: categoryName(catId) }
+            : undefined,
+        };
+      })
+      .filter((c) => c._id);
+    setSession({ cards, record: false });
+  };
+
+  const startCount =
+    order === 'due' ? dueCards.length : Math.min(randomPool.length, limit);
+  const startLoading = order === 'due' ? isLoading : loadingAll;
 
   const closeSession = () => {
     setSession(null);
@@ -127,6 +204,43 @@ export default function ReviewPage() {
               value={stats ? `${Math.round(stats.percentMastered)}%` : '–'}
             />
           </dl>
+
+          <fieldset className="space-y-2">
+            <legend className="flex items-center gap-1.5 text-sm font-medium">
+              <Shuffle className="h-4 w-4 text-blue-600" aria-hidden />
+              What to study
+            </legend>
+            <div
+              role="radiogroup"
+              aria-label="What to study"
+              className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1"
+            >
+              {ORDERS.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={order === o.value}
+                  data-testid={`order-${o.value}`}
+                  onClick={() => setOrder(o.value)}
+                  className={cn(
+                    'min-h-11 whitespace-nowrap rounded-lg px-2 text-sm font-medium transition-colors',
+                    order === o.value
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="order-hint"
+            >
+              {ORDERS.find((o) => o.value === order)?.hint}
+            </p>
+          </fieldset>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm font-medium">
@@ -213,24 +327,28 @@ export default function ReviewPage() {
           <Button
             type="button"
             size="lg"
-            disabled={isLoading || dueCards.length === 0}
-            onClick={() => setSession(dueCards)}
+            disabled={startLoading || startCount === 0}
+            onClick={startSession}
             data-testid="start-session"
             className="h-14 w-full text-base font-semibold"
           >
-            {isFetching ? (
+            {isFetching || (order === 'random' && loadingAll) ? (
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
             ) : (
               <Play className="mr-2 h-5 w-5" />
             )}
-            {dueCards.length === 0
-              ? 'No cards due'
-              : `Start review (${dueCards.length})`}
+            {startCount === 0
+              ? order === 'due'
+                ? 'No cards due'
+                : 'No cards to practise'
+              : order === 'due'
+                ? `Start review (${startCount})`
+                : `Start random practice (${startCount})`}
           </Button>
         </CardContent>
       </Card>
 
-      {!isLoading && dueCards.length === 0 && (
+      {order === 'due' && !isLoading && dueCards.length === 0 && (
         <Card className="rounded-2xl">
           <CardContent className="flex flex-col items-center gap-3 py-8 text-center">
             <BookOpenCheck className="h-10 w-10 text-emerald-500" aria-hidden />
@@ -251,7 +369,8 @@ export default function ReviewPage() {
 
       {session && (
         <StudySession
-          cards={session}
+          cards={session.cards}
+          recordProgress={session.record}
           practiceMode={mode}
           onClose={closeSession}
         />
