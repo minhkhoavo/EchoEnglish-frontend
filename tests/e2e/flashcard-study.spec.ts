@@ -66,6 +66,84 @@ test.describe('random mode', () => {
   });
 });
 
+test.describe('AI picks (new words from the AI)', () => {
+  test('AI suggests words for a topic, grades the sentence, saves the word', async ({
+    page,
+  }, info) => {
+    const calls = await mockFlashcardApi(page);
+    await page.goto('/flashcards?tab=review');
+
+    await page.getByTestId('order-ai').click();
+    await expect(page.getByTestId('order-hint')).toContainText('suggests new');
+    await expect(page.getByTestId('ai-picks-controls')).toBeVisible();
+    // Sentence practice is implied, so its switch is gone.
+    await expect(page.getByTestId('mode-new')).toHaveCount(0);
+    await page.getByTestId('topic-finance').click();
+    await page.getByTestId('level-hard').click();
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: `test-results/shots/${info.project.name}-hub-ai.png`,
+    });
+    await expect(page.getByTestId('start-session')).toContainText(
+      'Suggest 5 new words'
+    );
+    await page.getByTestId('start-session').click();
+
+    await expect
+      .poll(() => calls.discovers[0])
+      .toEqual({ topic: 'Finance', level: 'hard', count: 5 });
+
+    // The suggested word opens as a new card, then the sentence exercise.
+    await expect(page.getByTestId('study-counter')).toHaveText('1/2');
+    await page.getByTestId('show-answer').click();
+    await expect(page.getByTestId('flip-card')).toContainText('invoice');
+    await page.getByTestId('start-practice').click();
+    await expect(page.getByTestId('practice-sentence')).toContainText(
+      'hoá đơn'
+    );
+    await page
+      .getByTestId('practice-input')
+      .fill('Please send the invoice before Friday');
+    await page.getByTestId('practice-check').click();
+    await expect(page.getByTestId('practice-verdict')).toHaveAttribute(
+      'data-verdict',
+      'correct'
+    );
+    await expect.poll(() => calls.checks[0].itemId).toBe('d1');
+
+    // The suggestion can be kept as a real flashcard (in the chosen category).
+    await page.getByTestId('save-discovered-word').click();
+    await expect(page.getByTestId('save-discovered-word')).toContainText(
+      'saved'
+    );
+    await expect
+      .poll(() => calls.created[0])
+      .toMatchObject({
+        front: 'invoice',
+        back: 'hoá đơn',
+        category: 'c1',
+        phonetic: '/ˈɪnvɔɪs/',
+      });
+
+    // Free practice: nothing goes to the review scheduler.
+    await page.getByTestId('rate-remember').click();
+    expect(calls.submits).toEqual([]);
+    await expect(page.getByTestId('study-counter')).toHaveText('2/2');
+  });
+
+  test('a failing AI shows a message and keeps the hub usable', async ({
+    page,
+  }) => {
+    await mockFlashcardApi(page, { aiDown: true });
+    await page.goto('/flashcards?tab=review');
+    await page.getByTestId('order-ai').click();
+    await page.getByTestId('start-session').click();
+    await expect(page.getByText('could not suggest words')).toBeVisible();
+    await expect(page.getByTestId('start-session')).toBeEnabled();
+    await expect(page.getByTestId('study-session')).toHaveCount(0);
+  });
+});
+
 test.describe('classic flip session', () => {
   test('flip, rate with buttons, finish and see the summary', async ({
     page,

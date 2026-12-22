@@ -24,7 +24,7 @@ import type {
 } from '../types/practice.types';
 import { SentenceChips, maskWord } from './SentenceChips';
 import { StudyBody, StudyFooter } from './StudyLayout';
-import { WordTray } from './WordTray';
+import { SaveWordButton, WordTray } from './WordTray';
 import { splitByPhrases, splitByWords } from './studyPlan';
 import type { StudyCard } from './studyPlan';
 
@@ -324,6 +324,15 @@ export function TranslatePractice({
                 />
               </p>
             </section>
+          )}
+
+          {card._id.startsWith('discover:') && (
+            <SaveWordButton
+              front={card.front}
+              back={card.back}
+              phonetic={card.phonetic}
+              categoryId={card.category?._id}
+            />
           )}
         </StudyBody>
 

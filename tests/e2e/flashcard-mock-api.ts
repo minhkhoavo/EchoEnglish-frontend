@@ -57,6 +57,37 @@ const PRACTICE_ITEMS = [
   },
 ];
 
+const DISCOVERED = [
+  {
+    itemId: 'd1',
+    flashcardId: 'discover:d1',
+    vi: 'Vui lòng gửi hoá đơn trước thứ Sáu.',
+    chunks: [
+      { vi: 'Vui lòng', en: 'please', isTarget: false },
+      { vi: 'gửi', en: 'send', isTarget: false },
+      { vi: 'hoá đơn', en: 'invoice', isTarget: true },
+      { vi: 'trước thứ Sáu.', en: 'before friday', isTarget: false },
+    ],
+    targetHint: { firstLetter: 'i', length: 7, words: 1 },
+    word: { front: 'invoice', meaning: 'hoá đơn', phonetic: '/ˈɪnvɔɪs/' },
+  },
+  {
+    itemId: 'd2',
+    flashcardId: 'discover:d2',
+    vi: 'Mức thuế quan mới sẽ có hiệu lực từ tháng sau.',
+    chunks: [],
+    targetHint: { firstLetter: 't', length: 6, words: 1 },
+    word: { front: 'tariff', meaning: 'thuế quan', phonetic: '' },
+  },
+];
+
+const WORD_BY_ITEM: Record<string, string> = {
+  p1: 'contract',
+  p2: 'negotiate',
+  d1: 'invoice',
+  d2: 'tariff',
+};
+
 export interface ApiCalls {
   submits: Array<{ flashcardId: string; result: string }>;
   checks: Array<{ itemId: string; answer: string; revealedTarget: boolean }>;
@@ -64,6 +95,7 @@ export interface ApiCalls {
   /** POST /flashcards/ bodies (flashcards added from tapped words). */
   created: Array<Record<string, unknown>>;
   aiChecks: number;
+  discovers: Array<Record<string, unknown>>;
 }
 
 const ok = (route: Route, data: unknown) =>
@@ -85,6 +117,7 @@ export async function mockFlashcardApi(
     sentenceRequests: [],
     created: [],
     aiChecks: 0,
+    discovers: [],
   };
 
   await page.route(`${API}/**`, async (route) => {
@@ -169,6 +202,18 @@ export async function mockFlashcardApi(
         }))
       );
     }
+    if (path === '/flashcards/practice/discover') {
+      calls.discovers.push(body);
+      if (opts.aiDown) {
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({ message: 'unavailable' }),
+        });
+      }
+      return ok(route, { items: DISCOVERED.slice(0, body.count ?? 5) });
+    }
     if (path === '/flashcards/practice/sentences') {
       calls.sentenceRequests.push(body.flashcardIds);
       if (opts.aiDown) {
@@ -188,12 +233,12 @@ export async function mockFlashcardApi(
       calls.checks.push(body);
       calls.aiChecks += 1;
       const p1 = body.itemId === 'p1';
-      const word = p1 ? 'contract' : 'negotiate';
+      const word = WORD_BY_ITEM[body.itemId] ?? 'contract';
       const answer = String(body.answer);
       const hasWord = answer.toLowerCase().includes(word);
       const modelAnswer = p1
         ? 'The company signed a new contract yesterday.'
-        : 'We need to negotiate the price with the supplier.';
+        : `A sentence that uses ${word}.`;
       if (!hasWord) {
         return ok(route, {
           verdict: 'incorrect',
