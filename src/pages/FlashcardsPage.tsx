@@ -24,18 +24,21 @@ export default function FlashcardsPage() {
 
   return (
     <div
-      className="h-screen bg-slate-50 dark:bg-slate-900"
+      // The app shell already reserves the header; `dvh` tracks the mobile
+      // browser toolbar so nothing is clipped behind it. The container's side
+      // padding is cancelled so the page can use the full phone width.
+      className="-mx-8 flex min-h-[calc(100dvh-4rem)] flex-col lg:h-[calc(100dvh-4rem)] bg-slate-50 dark:bg-slate-900 sm:mx-0"
       data-ai-id="flashcards-page"
       data-ai-label="Flashcards page"
     >
       <Tabs
         value={activeTab}
         onValueChange={handleTabChange}
-        className="h-full flex flex-col"
+        className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="bg-gradient-to-b from-white to-slate-50 dark:from-slate-800 dark:to-slate-900 border-b px-6 pt-6 pb-4">
+        <div className="sticky top-0 z-10 border-b bg-gradient-to-b from-white to-slate-50 px-3 pb-3 pt-3 dark:from-slate-800 dark:to-slate-900 sm:px-6 sm:pb-4 sm:pt-6">
           <TabsList
-            className="grid w-full max-w-2xl mx-auto grid-cols-3 h-12 bg-slate-100 dark:bg-slate-800 p-1"
+            className="mx-auto grid h-12 w-full max-w-2xl grid-cols-3 bg-slate-100 p-1 dark:bg-slate-800"
             data-ai-id="flashcards-tabs"
             data-ai-label="Flashcards page tabs"
           >
@@ -47,7 +50,7 @@ export default function FlashcardsPage() {
               className="gap-2 data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm transition-all"
             >
               <BookOpen className="h-4 w-4" />
-              <span className="font-medium">My Flashcards</span>
+              <span className="font-medium max-sm:sr-only">My Flashcards</span>
             </TabsTrigger>
             <TabsTrigger
               value="review"
@@ -57,7 +60,7 @@ export default function FlashcardsPage() {
               className="gap-2 data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm transition-all"
             >
               <Zap className="h-4 w-4" />
-              <span className="font-medium">Review</span>
+              <span className="font-medium max-sm:sr-only">Review</span>
             </TabsTrigger>
             <TabsTrigger
               value="statistics"
@@ -67,20 +70,23 @@ export default function FlashcardsPage() {
               className="gap-2 data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm transition-all"
             >
               <BarChart3 className="h-4 w-4" />
-              <span className="font-medium">Statistics</span>
+              <span className="font-medium max-sm:sr-only">Statistics</span>
             </TabsTrigger>
           </TabsList>
         </div>
 
-        <TabsContent value="flashcards" className="flex-1 m-0 overflow-hidden">
+        <TabsContent
+          value="flashcards"
+          className="m-0 flex-1 overflow-hidden data-[state=active]:flex"
+        >
           <FlashcardBoard />
         </TabsContent>
 
-        <TabsContent value="review" className="flex-1 m-0 overflow-auto">
+        <TabsContent value="review" className="m-0 flex-1 lg:overflow-auto">
           <ReviewPage />
         </TabsContent>
 
-        <TabsContent value="statistics" className="flex-1 m-0 overflow-auto">
+        <TabsContent value="statistics" className="m-0 flex-1 lg:overflow-auto">
           <FlashcardStatistics />
         </TabsContent>
       </Tabs>

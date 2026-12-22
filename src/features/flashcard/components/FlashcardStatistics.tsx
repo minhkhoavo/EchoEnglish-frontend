@@ -38,10 +38,10 @@ export default function FlashcardStatistics() {
 
   if (isLoading) {
     return (
-      <div className="container mx-auto p-8 max-w-7xl">
+      <div className="container mx-auto p-4 sm:p-6 lg:p-8 max-w-7xl">
         <div className="space-y-6">
           <div className="h-32 bg-slate-200 dark:bg-slate-800 animate-pulse rounded-xl" />
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
@@ -57,7 +57,7 @@ export default function FlashcardStatistics() {
 
   if (!statistics) {
     return (
-      <div className="container mx-auto p-8 max-w-7xl flex items-center justify-center h-full">
+      <div className="container mx-auto p-4 sm:p-6 lg:p-8 max-w-7xl flex items-center justify-center h-full">
         <div className="text-center">
           <Sparkles className="h-16 w-16 mx-auto mb-4 text-slate-400" />
           <p className="text-lg text-slate-600 dark:text-slate-400">
@@ -105,12 +105,12 @@ export default function FlashcardStatistics() {
         : 'down';
 
   return (
-    <div className="container mx-auto p-8 max-w-7xl">
+    <div className="container mx-auto p-4 sm:p-6 lg:p-8 max-w-7xl">
       {/* Header */}
-      <div className="mb-8">
-        <div className="flex items-center justify-between mb-4">
+      <div className="mb-6 sm:mb-8">
+        <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold mb-2 flex items-center gap-3">
+            <h1 className="mb-2 flex items-center gap-3 text-2xl font-bold sm:text-3xl">
               <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900 flex items-center justify-center">
                 <BarChart3 className="h-6 w-6 text-blue-600 dark:text-blue-400" />
               </div>
@@ -120,12 +120,12 @@ export default function FlashcardStatistics() {
               Track your vocabulary mastery and progress
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Select
               value={selectedCategory}
               onValueChange={setSelectedCategory}
             >
-              <SelectTrigger className="w-56">
+              <SelectTrigger className="w-full sm:w-56">
                 <SelectValue placeholder="All Categories" />
               </SelectTrigger>
               <SelectContent>
