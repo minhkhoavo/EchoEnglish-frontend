@@ -13,7 +13,11 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
 import { useSubmitReviewMutation } from '@/features/vocabulary/services/reviewApi';
-import type { PracticeMode, PracticeVerdict } from '../types/practice.types';
+import type {
+  PracticeItem,
+  PracticeMode,
+  PracticeVerdict,
+} from '../types/practice.types';
 import { FlipCard } from './FlipCard';
 import { StudyBody, StudyFooter } from './StudyLayout';
 import { TranslatePractice } from './TranslatePractice';
@@ -36,6 +40,8 @@ interface StudySessionProps {
    * scheduler, so practising ahead never distorts the spaced-repetition plan.
    */
   recordProgress?: boolean;
+  /** Prepared exercises for AI-suggested words (keyed by their card id). */
+  seedItems?: PracticeItem[];
   onClose: () => void;
 }
 
@@ -53,6 +59,7 @@ export function StudySession({
   cards,
   practiceMode,
   recordProgress = true,
+  seedItems,
   onClose,
 }: StudySessionProps) {
   const [queue, setQueue] = useState<QueueEntry[]>(() =>
@@ -69,7 +76,13 @@ export function StudySession({
 
   const [submitReview, { isLoading: submitting }] = useSubmitReviewMutation();
   const { speak } = useSpeechSynthesis();
-  const { items, status } = usePracticeItems(queue, index, practiceMode, true);
+  const { items, status } = usePracticeItems(
+    queue,
+    index,
+    practiceMode,
+    true,
+    seedItems
+  );
 
   const finished = index >= queue.length;
   const entry = finished ? undefined : queue[index];

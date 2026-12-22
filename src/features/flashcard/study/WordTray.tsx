@@ -120,3 +120,66 @@ export function WordTray({ words, categoryId, onRemove }: WordTrayProps) {
     </section>
   );
 }
+
+/** Save an AI-suggested word as a real flashcard. */
+export function SaveWordButton({
+  front,
+  back,
+  phonetic,
+  categoryId,
+}: {
+  front: string;
+  back: string;
+  phonetic?: string;
+  categoryId?: string;
+}) {
+  const [create, { isLoading }] = useCreateFlashcardMutation();
+  const [saved, setSaved] = useState(false);
+
+  const save = async () => {
+    if (saved || isLoading) return;
+    if (!categoryId) {
+      toast.error('Pick a category first.');
+      return;
+    }
+    try {
+      await create({
+        front,
+        back,
+        phonetic: phonetic || undefined,
+        category: categoryId,
+        difficulty: 'Medium',
+        tags: ['ai-picks'],
+        isAIGenerated: true,
+      }).unwrap();
+      setSaved(true);
+      toast.success(`Saved “${front}” as a flashcard`);
+    } catch {
+      toast.error('Could not save the flashcard. Please try again.');
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={() => void save()}
+      disabled={saved || isLoading}
+      data-testid="save-discovered-word"
+      className={cn(
+        'inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-xl border px-4 text-sm font-medium transition-colors',
+        saved
+          ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+          : 'hover:bg-muted'
+      )}
+    >
+      {isLoading ? (
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+      ) : saved ? (
+        <Check className="h-4 w-4" aria-hidden />
+      ) : (
+        <Plus className="h-4 w-4" aria-hidden />
+      )}
+      {saved ? `“${front}” saved` : `Save “${front}” as flashcard`}
+    </button>
+  );
+}

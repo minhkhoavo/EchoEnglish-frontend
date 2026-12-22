@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import {
   BookOpenCheck,
@@ -9,8 +10,10 @@ import {
   Play,
   Shuffle,
   Sparkles,
+  Wand2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   Card,
   CardContent,
@@ -35,7 +38,12 @@ import {
   useGetFlashcardsQuery,
 } from '../features/flashcard/services/flashcardApi';
 import type { Category } from '../features/flashcard/types/flashcard.types';
-import type { PracticeMode } from '../features/flashcard/types/practice.types';
+import { useDiscoverPracticeMutation } from '../features/flashcard/services/practiceApi';
+import type {
+  DiscoverLevel,
+  PracticeItem,
+  PracticeMode,
+} from '../features/flashcard/types/practice.types';
 import { StudySession } from '../features/flashcard/study/StudySession';
 import { shuffle } from '../features/flashcard/study/studyPlan';
 import type { StudyCard } from '../features/flashcard/study/studyPlan';
@@ -56,7 +64,7 @@ const MODES: Array<{ value: PracticeMode; label: string; hint: string }> = [
   },
 ];
 
-type Order = 'due' | 'random';
+type Order = 'due' | 'random' | 'ai';
 
 const ORDERS: Array<{ value: Order; label: string; hint: string }> = [
   {
@@ -69,6 +77,25 @@ const ORDERS: Array<{ value: Order; label: string; hint: string }> = [
     label: 'Random mix',
     hint: 'A random pick from your cards (free practice: your review schedule is not changed)',
   },
+  {
+    value: 'ai',
+    label: 'AI picks',
+    hint: 'The AI suggests new words for a topic you choose, with a sentence to translate. Save the ones you like as flashcards',
+  },
+];
+
+const TOPICS = [
+  'Business',
+  'Office',
+  'Travel',
+  'Finance',
+  'Technology',
+  'Health',
+];
+const LEVELS: Array<{ value: DiscoverLevel; label: string }> = [
+  { value: 'easy', label: 'Easy' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'hard', label: 'Hard' },
 ];
 
 function readMode(): PracticeMode {
@@ -92,9 +119,15 @@ export default function ReviewPage() {
   const [limit, setLimit] = useState(20);
   const [mode, setMode] = useState<PracticeMode>(readMode);
   const [order, setOrder] = useState<Order>('due');
+  const [topic, setTopic] = useState('');
+  const [level, setLevel] = useState<DiscoverLevel>('medium');
+  const [aiCount, setAiCount] = useState(5);
+  const [discover, { isLoading: discovering }] = useDiscoverPracticeMutation();
   const [session, setSession] = useState<{
     cards: StudyCard[];
     record: boolean;
+    seed?: PracticeItem[];
+    mode?: PracticeMode;
   } | null>(null);
 
   const { data: categories = [] } = useGetCategoriesQuery();
@@ -137,7 +170,48 @@ export default function ReviewPage() {
     (c) => (c.reviewCount ?? 0) === 0 && (c.level_memory ?? 0) === 0
   ).length;
 
+  // AI-suggested words are saved into a real category.
+  const realCategories = categories.filter(
+    (c): c is Category & { _id: string } =>
+      Boolean(c._id && c._id.trim() !== '')
+  );
+  const saveCategoryId =
+    categoryId !== 'all' ? categoryId : (realCategories[0]?._id ?? '');
+
+  const startDiscover = async () => {
+    try {
+      const res = await discover({
+        topic: topic.trim() || undefined,
+        level,
+        count: aiCount,
+      }).unwrap();
+      const saveName =
+        categories.find((c) => c._id === saveCategoryId)?.name ?? '';
+      const cards = res.items.map(
+        (it): StudyCard => ({
+          _id: it.flashcardId,
+          front: it.word.front,
+          back: it.word.meaning,
+          phonetic: it.word.phonetic || undefined,
+          difficulty: 'Medium',
+          level_memory: 0,
+          reviewCount: 0,
+          category: { _id: saveCategoryId, name: saveName },
+        })
+      );
+      setSession({ cards, record: false, seed: res.items, mode: 'all' });
+    } catch {
+      toast.error(
+        'The AI could not suggest words right now. Please try again in a minute.'
+      );
+    }
+  };
+
   const startSession = () => {
+    if (order === 'ai') {
+      void startDiscover();
+      return;
+    }
     if (order === 'due') {
       setSession({ cards: dueCards, record: true });
       return;
@@ -170,8 +244,15 @@ export default function ReviewPage() {
   };
 
   const startCount =
-    order === 'due' ? dueCards.length : Math.min(randomPool.length, limit);
-  const startLoading = order === 'due' ? isLoading : loadingAll;
+    order === 'ai'
+      ? realCategories.length > 0
+        ? aiCount
+        : 0
+      : order === 'due'
+        ? dueCards.length
+        : Math.min(randomPool.length, limit);
+  const startLoading =
+    order === 'ai' ? discovering : order === 'due' ? isLoading : loadingAll;
 
   const closeSession = () => {
     setSession(null);
@@ -213,7 +294,7 @@ export default function ReviewPage() {
             <div
               role="radiogroup"
               aria-label="What to study"
-              className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
             >
               {ORDERS.map((o) => (
                 <button
@@ -222,9 +303,14 @@ export default function ReviewPage() {
                   role="radio"
                   aria-checked={order === o.value}
                   data-testid={`order-${o.value}`}
-                  onClick={() => setOrder(o.value)}
+                  onClick={() => {
+                    setOrder(o.value);
+                    if (o.value === 'ai' && categoryId === 'all') {
+                      setCategoryId(realCategories[0]?._id ?? 'all');
+                    }
+                  }}
                   className={cn(
-                    'min-h-11 whitespace-nowrap rounded-lg px-2 text-sm font-medium transition-colors',
+                    'min-h-11 whitespace-nowrap rounded-lg px-1 text-[13px] font-medium transition-colors sm:px-2 sm:text-sm',
                     order === o.value
                       ? 'bg-background text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -244,13 +330,15 @@ export default function ReviewPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm font-medium">
-              Category
+              {order === 'ai' ? 'Save new words to' : 'Category'}
               <Select value={categoryId} onValueChange={setCategoryId}>
                 <SelectTrigger className="h-11 text-base">
                   <SelectValue placeholder="All categories" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All categories</SelectItem>
+                  {order !== 'ai' && (
+                    <SelectItem value="all">All categories</SelectItem>
+                  )}
                   {categories
                     .filter((c): c is Category & { _id: string } =>
                       Boolean(c._id && c._id.trim() !== '')
@@ -264,18 +352,20 @@ export default function ReviewPage() {
               </Select>
             </label>
             <label className="space-y-1.5 text-sm font-medium">
-              Cards per session
+              {order === 'ai' ? 'New words' : 'Cards per session'}
               <Select
-                value={String(limit)}
-                onValueChange={(v) => setLimit(Number(v))}
+                value={String(order === 'ai' ? aiCount : limit)}
+                onValueChange={(v) =>
+                  order === 'ai' ? setAiCount(Number(v)) : setLimit(Number(v))
+                }
               >
                 <SelectTrigger className="h-11 text-base">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {[10, 20, 50].map((n) => (
+                  {(order === 'ai' ? [3, 5, 8] : [10, 20, 50]).map((n) => (
                     <SelectItem key={n} value={String(n)}>
-                      {n} cards
+                      {n} {order === 'ai' ? 'words' : 'cards'}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -283,46 +373,114 @@ export default function ReviewPage() {
             </label>
           </div>
 
-          {/* Sentence practice mode */}
-          <fieldset className="space-y-2">
-            <legend className="flex items-center gap-1.5 text-sm font-medium">
-              <PenLine className="h-4 w-4 text-violet-600" aria-hidden />
-              Sentence practice
-              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-violet-700">
-                New
-              </span>
-            </legend>
-            <div
-              role="radiogroup"
-              aria-label="Sentence practice"
-              className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
-            >
-              {MODES.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === m.value}
-                  data-testid={`mode-${m.value}`}
-                  onClick={() => setMode(m.value)}
-                  className={cn(
-                    'min-h-11 whitespace-nowrap rounded-lg px-1 text-[13px] font-medium transition-colors sm:px-2 sm:text-sm',
-                    mode === m.value
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
+          {order === 'ai' && (
+            <div className="space-y-3" data-testid="ai-picks-controls">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="ai-topic"
+                  className="flex items-center gap-1.5 text-sm font-medium"
                 >
-                  {m.label}
-                </button>
-              ))}
+                  <Wand2 className="h-4 w-4 text-fuchsia-600" aria-hidden />
+                  Topic{' '}
+                  <span className="text-muted-foreground">(optional)</span>
+                </label>
+                <Input
+                  id="ai-topic"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value.slice(0, 60))}
+                  placeholder="e.g. job interview, airport, banking"
+                  className="h-11 text-base md:text-base"
+                  data-testid="ai-topic"
+                />
+                <div className="flex flex-wrap gap-2">
+                  {TOPICS.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setTopic(topic === t ? '' : t)}
+                      aria-pressed={topic === t}
+                      data-testid={`topic-${t.toLowerCase()}`}
+                      className={cn(
+                        'min-h-9 rounded-full border px-3 text-sm transition-colors',
+                        topic === t
+                          ? 'border-fuchsia-400 bg-fuchsia-50 text-fuchsia-800'
+                          : 'hover:bg-muted'
+                      )}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Difficulty"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+              >
+                {LEVELS.map((l) => (
+                  <button
+                    key={l.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={level === l.value}
+                    data-testid={`level-${l.value}`}
+                    onClick={() => setLevel(l.value)}
+                    className={cn(
+                      'min-h-11 rounded-lg text-sm font-medium transition-colors',
+                      level === l.value
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-              {MODES.find((m) => m.value === mode)?.hint}
-              {mode !== 'off' &&
-                '. You get a Vietnamese sentence and type it in English using the word.'}
-            </p>
-          </fieldset>
+          )}
+
+          {/* Sentence practice mode */}
+          {order !== 'ai' && (
+            <fieldset className="space-y-2">
+              <legend className="flex items-center gap-1.5 text-sm font-medium">
+                <PenLine className="h-4 w-4 text-violet-600" aria-hidden />
+                Sentence practice
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-violet-700">
+                  New
+                </span>
+              </legend>
+              <div
+                role="radiogroup"
+                aria-label="Sentence practice"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+              >
+                {MODES.map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === m.value}
+                    data-testid={`mode-${m.value}`}
+                    onClick={() => setMode(m.value)}
+                    className={cn(
+                      'min-h-11 whitespace-nowrap rounded-lg px-1 text-[13px] font-medium transition-colors sm:px-2 sm:text-sm',
+                      mode === m.value
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                {MODES.find((m) => m.value === mode)?.hint}
+                {mode !== 'off' &&
+                  '. You get a Vietnamese sentence and type it in English using the word.'}
+              </p>
+            </fieldset>
+          )}
 
           <Button
             type="button"
@@ -332,18 +490,24 @@ export default function ReviewPage() {
             data-testid="start-session"
             className="h-14 w-full text-base font-semibold"
           >
-            {isFetching || (order === 'random' && loadingAll) ? (
+            {isFetching || discovering || (order === 'random' && loadingAll) ? (
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
             ) : (
               <Play className="mr-2 h-5 w-5" />
             )}
-            {startCount === 0
-              ? order === 'due'
-                ? 'No cards due'
-                : 'No cards to practise'
-              : order === 'due'
-                ? `Start review (${startCount})`
-                : `Start random practice (${startCount})`}
+            {discovering
+              ? 'Asking the AI…'
+              : startCount === 0
+                ? order === 'due'
+                  ? 'No cards due'
+                  : order === 'ai'
+                    ? 'Create a category first'
+                    : 'No cards to practise'
+                : order === 'due'
+                  ? `Start review (${startCount})`
+                  : order === 'ai'
+                    ? `Suggest ${startCount} new words`
+                    : `Start random practice (${startCount})`}
           </Button>
         </CardContent>
       </Card>
@@ -371,7 +535,8 @@ export default function ReviewPage() {
         <StudySession
           cards={session.cards}
           recordProgress={session.record}
-          practiceMode={mode}
+          seedItems={session.seed}
+          practiceMode={session.mode ?? mode}
           onClose={closeSession}
         />
       )}

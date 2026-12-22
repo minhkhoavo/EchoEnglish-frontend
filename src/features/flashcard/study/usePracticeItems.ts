@@ -22,14 +22,16 @@ export function usePracticeItems(
   queue: QueueEntry[],
   index: number,
   mode: PracticeMode,
-  active: boolean
+  active: boolean,
+  /** Exercises that are already prepared (AI picks): no fetching needed. */
+  seed: readonly PracticeItem[] = []
 ) {
   const [fetchSentences] = useGetPracticeSentencesMutation();
   const [items, setItems] = useState<ReadonlyMap<string, PracticeItem>>(
-    new Map()
+    () => new Map(seed.map((i) => [i.flashcardId, i]))
   );
   const [status, setStatus] = useState<ReadonlyMap<string, PracticeStatus>>(
-    new Map()
+    () => new Map(seed.map((i) => [i.flashcardId, 'ready' as const]))
   );
   const inFlight = useRef(false);
   const statusRef = useRef(status);

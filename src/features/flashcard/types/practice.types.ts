@@ -16,6 +16,19 @@ export interface PracticeItem {
   targetHint: { firstLetter: string; length: number; words: number };
 }
 
+/** A word the AI suggested (not a flashcard yet) with its exercise. */
+export interface DiscoveredPracticeItem extends PracticeItem {
+  word: { front: string; meaning: string; phonetic: string };
+}
+
+export type DiscoverLevel = 'easy' | 'medium' | 'hard';
+
+export interface DiscoverRequest {
+  topic?: string;
+  level: DiscoverLevel;
+  count: number;
+}
+
 export interface PracticeSentencesResponse {
   items: PracticeItem[];
   /** Card ids the server could not prepare an exercise for. */
